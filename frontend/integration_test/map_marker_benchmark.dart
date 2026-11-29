@@ -136,7 +136,6 @@ class _MarkerBenchmarkState extends State<MarkerBenchmark> {
                     places: _places,
                     selectedId: _places.isEmpty ? null : _places[_selection].id,
                     onSelect: (_) {},
-                    onCluster: (_, __) {},
                   );
                 },
               ),

@@ -2,6 +2,34 @@
 // Domain ranking/persistence is tested independently against Django, not here.
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:flutter_application_1/models/accessibility_survey.dart';
+import 'package:flutter_application_1/models/accessibility_survey_v3.dart';
+
+
+http.Response emptyAccessibilityResultsResponse() => http.Response.bytes(
+  utf8.encode(
+    jsonEncode({
+      'version': surveyV3Version,
+      'people': 0,
+      'legacy_not_comparable': 0,
+      'features': [
+        for (final question in SurveyV3Contract.questions)
+          {
+            'id': question.id,
+            'counts': {for (final code in surveyCodes) code: 0},
+            'state': 'not_evaluated',
+            'respondents': 0,
+            'unanswered': 0,
+            'legacy_not_comparable': 0,
+            'latest_at': null,
+          },
+      ],
+      'accessibility': <String, dynamic>{},
+    }),
+  ),
+  200,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
 
 http.Response asDiscoveryResponse(
   http.Request request,

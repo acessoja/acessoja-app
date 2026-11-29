@@ -10,11 +10,12 @@ import math
 from urllib.parse import urlencode
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core import signing
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, transaction
-from django.db.models import Exists, OuterRef, Q
-from drf_spectacular.utils import extend_schema
+from django.db.models import Count, Exists, Max, OuterRef, Q
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -33,8 +34,8 @@ from .catalog_serializers import CatalogQuerySerializer
 from .discovery import DiscoveryOptions, OPTIONS
 from .models import Local
 from .serializers import LocalSerializer
-from .services.accessibility import populate_accessibility_context
-from .services.categories import CATEGORY_CATALOG, CATEGORY_VERSION, matches_category
+from .services.accessibility import local_accessibility, populate_accessibility_context
+from .services.categories import CATEGORY_CATALOG, CATEGORY_VERSION, CATEGORIES, matches_category
 from .services.catalog_query import catalog_place
 from .services.catalog_rules import MUNICIPALITY
 from .services.matching import normalize
@@ -62,6 +63,7 @@ def digest(value):
 
 class PublicDiscoveryQuerySerializer(CatalogQuerySerializer):
     cursor = serializers.CharField(required=False, max_length=3000)
+    projection = serializers.ChoiceField(choices=["full", "map"], required=False, default="full")
 
     def get_fields(self):
         fields = super().get_fields()
@@ -101,6 +103,31 @@ class DiscoveryResponseSerializer(serializers.Serializer):
     results = serializers.ListField(child=serializers.DictField())
 
 
+class PublicMapCoverageSerializer(serializers.Serializer):
+    kind = serializers.CharField()
+    municipality = serializers.CharField()
+    sources = serializers.DictField(child=serializers.CharField())
+    live_provider = serializers.CharField()
+    candidate_limit = serializers.IntegerField()
+    limited = serializers.BooleanField()
+    coverage_complete = serializers.BooleanField()
+    category_version = serializers.IntegerField()
+    resource_catalog_version = serializers.IntegerField()
+    bbox = serializers.JSONField(allow_null=True)
+
+
+class PublicMapIndexResponseSerializer(serializers.Serializer):
+    schema_version = serializers.IntegerField()
+    catalog_version = serializers.CharField()
+    municipality = serializers.CharField()
+    count = serializers.IntegerField()
+    complete = serializers.BooleanField()
+    coverage = PublicMapCoverageSerializer()
+    # Marker records are deliberately extensible: internal, municipal and
+    # external sources have different identifiers and optional linked data.
+    results = serializers.ListField(child=serializers.DictField())
+
+
 def validate_personal(data):
     allowed = {"resources", "mode", "include_unknown", "catalog_version", "snapshot_revision"}
     if not isinstance(data, dict) or set(data) - allowed:
@@ -131,7 +158,7 @@ def validate_personal(data):
     }
 
 
-def canonical_documents(request, options, filters):
+def canonical_documents(request, options, filters, *, marker_projection=False, public_projection=False):
     """Bounded projection, constant query count; no all-catalog device transfer."""
     scope = CatalogScope.objects.select_related("active_batch").filter(pk=MUNICIPALITY).first()
     cap = max(1, min(getattr(settings, "DISCOVERY_MAX_CANDIDATES", 5000), 20000))
@@ -150,11 +177,39 @@ def canonical_documents(request, options, filters):
     truncated = len(locals_) > cap
     locals_ = locals_[:cap]
     context = populate_accessibility_context(locals_, {"request": request})
-    internal = list(LocalSerializer(locals_, many=True, context=context).data)
-    for row in internal:
-        row["canonical_id"] = f'acessoja:{row["id_local"]}'
-        own_id = request.user.pk if request.user.is_authenticated else None
-        row["_discovery_rating"] = context["visible_review_stats"][(row["id_local"], own_id)]["average"]
+    if marker_projection:
+        own_id = request.user.pk if request.user.is_authenticated and not public_projection else None
+        internal = []
+        for local in locals_:
+            accessibility = local_accessibility(local, context)
+            stats = context["visible_review_stats"][(local.pk, own_id)]
+            provenance = context.get("catalog_provenance", {}).get(local.pk)
+            internal.append({
+                "id_local": local.pk,
+                "canonical_id": f"acessoja:{local.pk}",
+                "nome": local.nome,
+                "endereco": local.endereco,
+                "latitude": float(local.latitude) if local.latitude is not None else None,
+                "longitude": float(local.longitude) if local.longitude is not None else None,
+                "categoria": local.categoria,
+                "subcategoria": context.get("resolved_subcategories", {}).get(local.pk, local.subcategoria),
+                "categoria_label": CATEGORIES.get(local.categoria, {}).get("label", "Categoria não informada"),
+                "osm_id": local.osm_id,
+                "origins": ["acessoja", "openstreetmap"] if local.osm_id or provenance else ["acessoja"],
+                "accessibility": accessibility,
+                "accessibility_classification": context.get("accessibility_classifications", {}).get(
+                    local.pk, {"status": "not_evaluated", "is_official_certification": False}
+                ),
+                "quantidade_avaliacoes": stats["count"],
+                "media_estrelas": float(round(stats["average"], 1)) if stats["average"] is not None else 0.0,
+                "_discovery_rating": stats["average"],
+            })
+    else:
+        internal = list(LocalSerializer(locals_, many=True, context=context).data)
+        for row in internal:
+            row["canonical_id"] = f'acessoja:{row["id_local"]}'
+            own_id = request.user.pk if request.user.is_authenticated else None
+            row["_discovery_rating"] = context["visible_review_stats"][(row["id_local"], own_id)]["average"]
     entries = CatalogEntry.objects.none()
     if scope and scope.active_batch_id and filters["sources"] != ["acessoja"]:
         entries = (
@@ -331,6 +386,9 @@ class IntegratedDiscoveryAPIView(APIView):
                 cursor = params.pop("cursor", None)
             if "page" in params or "catalog_version" in params:
                 raise ValueError
+            projection = params.pop("projection", "full")
+            if projection not in ("full", "map"):
+                raise ValueError
             options = DiscoveryOptions({"paginated": "true", **params})
             filters = parse_filters({k: v for k, v in params.items() if k not in OPTIONS})
             if cursor is not None and (not isinstance(cursor, str) or len(cursor) > 3000):
@@ -341,7 +399,9 @@ class IntegratedDiscoveryAPIView(APIView):
                     str(request.auth or getattr(getattr(request, "session", None), "session_key", "") or ""),
                 ]
             )
-            query = digest([filters, options.ordering, options.origin, options.bbox, options.page_size, personal])
+            query = digest(
+                [filters, options.ordering, options.origin, options.bbox, options.page_size, personal, projection]
+            )
             claims = signing.loads(cursor, salt=SALT, max_age=900) if cursor else None
             if claims is not None and (
                 not isinstance(claims, dict) or type(claims.get("offset")) is not int or claims["offset"] < 0
@@ -363,7 +423,9 @@ class IntegratedDiscoveryAPIView(APIView):
                 # A real request reads every projection from one MVCC snapshot.
                 with connection.cursor() as cursor_db:
                     cursor_db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            rows, version, metadata = canonical_documents(request, options, filters)
+            rows, version, metadata = canonical_documents(
+                request, options, filters, marker_projection=projection == "map"
+            )
         if claims and claims.get("version") != version:
             return Response(
                 {"code": "discovery_changed", "detail": "As informações mudaram. Reinicie a busca."}, status=409
@@ -378,8 +440,47 @@ class IntegratedDiscoveryAPIView(APIView):
             token = signing.dumps({"owner": owner, "query": query, "version": version, "offset": index}, salt=SALT)
             if request.method == "POST":
                 return token
-            return request.path + "?" + urlencode({**params, "cursor": token})
+            return request.path + "?" + urlencode({**params, "projection": projection, "cursor": token})
 
+        page_rows = ordered[offset: offset + size]
+        if projection == "map":
+            marker_fields = {
+                "canonical_id", "id_local", "catalog_id", "external_id", "internal_id", "source", "storage",
+                "nome", "name_is_fallback", "endereco", "categoria", "subcategoria", "categoria_label",
+                "latitude", "longitude", "osm_id", "origins", "quantidade_avaliacoes", "media_estrelas",
+                "resource_match", "missing_resources", "opening_status", "accessibility_classification",
+            }
+
+            def marker_row(row):
+                result = {key: value for key, value in row.items() if key in marker_fields}
+                raw_accessibility = row.get("accessibility")
+                if isinstance(raw_accessibility, dict):
+                    result["accessibility"] = {
+                        key: {field: value[field] for field in ("state", "community_state") if field in value}
+                        for key, value in raw_accessibility.items()
+                        if isinstance(value, dict)
+                    }
+                raw_classification = row.get("accessibility_classification")
+                if isinstance(raw_classification, dict):
+                    result["accessibility_classification"] = {
+                        key: raw_classification[key]
+                        for key in ("status", "is_official_certification")
+                        if key in raw_classification
+                    }
+                linked = row.get("linked_local")
+                if isinstance(linked, dict):
+                    linked_result = {key: value for key, value in linked.items() if key in marker_fields}
+                    linked_accessibility = linked.get("accessibility")
+                    if isinstance(linked_accessibility, dict):
+                        linked_result["accessibility"] = {
+                            key: {field: value[field] for field in ("state", "community_state") if field in value}
+                            for key, value in linked_accessibility.items()
+                            if isinstance(value, dict)
+                        }
+                    result["linked_local"] = linked_result
+                return result
+
+            page_rows = [marker_row(row) for row in page_rows]
         return Response(
             {
                 "count": len(ordered),
@@ -390,7 +491,7 @@ class IntegratedDiscoveryAPIView(APIView):
                 "scope": metadata,
                 "results": [
                     {key: value for key, value in row.items() if key != "_discovery_rating"}
-                    for row in ordered[offset:offset + size]
+                    for row in page_rows
                 ],
             }
         )
@@ -402,3 +503,122 @@ class CategoryCatalogAPIView(APIView):
     @extend_schema(tags=["Descoberta"], responses={200: CategoryCatalogSerializer})
     def get(self, request):
         return Response(CATEGORY_CATALOG)
+
+
+class PublicMapIndexAPIView(APIView):
+    """Compact public marker catalog; independent of camera bounds and account state."""
+
+    permission_classes = [AllowAny]
+    schema_version = 1
+    cache_prefix = "public-map-index-v1"
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "public, max-age=0, must-revalidate"
+        response["Vary"] = "Accept, Accept-Encoding"
+        return response
+
+    @extend_schema(
+        tags=["Descoberta"],
+        responses={
+            200: PublicMapIndexResponseSerializer,
+            304: OpenApiResponse(description="The public map catalog has not changed."),
+        },
+    )
+    def get(self, request):
+        scope = CatalogScope.objects.select_related("active_batch").filter(pk=MUNICIPALITY).first()
+        local_stats = Local.objects.aggregate(count=Count("pk"), maximum=Max("pk"))
+        version = digest(
+            [
+                self.schema_version,
+                MUNICIPALITY,
+                scope.revision if scope else 0,
+                str(scope.active_batch_id) if scope and scope.active_batch_id else None,
+                local_stats["count"],
+                local_stats["maximum"],
+                CATEGORY_VERSION,
+                CATALOG_VERSION,
+            ]
+        )
+        etag = f'"{version}"'
+        cache_key = f"{self.cache_prefix}:{version}"
+        payload = cache.get(cache_key)
+        if payload is None:
+            options = DiscoveryOptions({"paginated": "true", "page_size": "50"})
+            rows, _, metadata = canonical_documents(
+                request,
+                options,
+                parse_filters({}),
+                marker_projection=True,
+                public_projection=True,
+            )
+            compact = []
+            for row in rows:
+                if row.get("latitude") is None or row.get("longitude") is None:
+                    continue
+                item = {
+                    key: row[key]
+                    for key in (
+                        "canonical_id", "id_local", "catalog_id", "external_id", "internal_id",
+                        "source", "storage", "nome", "name_is_fallback", "endereco", "categoria",
+                        "subcategoria", "categoria_label", "latitude", "longitude", "osm_id", "origins",
+                        "quantidade_avaliacoes", "media_estrelas", "opening_status",
+                    )
+                    if key in row
+                }
+                item["accessibility"] = {
+                    key: {field: value[field] for field in ("state", "community_state") if field in value}
+                    for key, value in (row.get("accessibility") or {}).items()
+                    if isinstance(value, dict)
+                }
+                classification = row.get("accessibility_classification") or {}
+                item["accessibility_classification"] = {
+                    key: classification[key]
+                    for key in ("status", "is_official_certification")
+                    if key in classification
+                }
+                linked = row.get("linked_local")
+                if isinstance(linked, dict):
+                    item["linked_local"] = {
+                        key: linked[key]
+                        for key in (
+                            "id_local",
+                            "nome",
+                            "endereco",
+                            "categoria",
+                            "subcategoria",
+                            "latitude",
+                            "longitude",
+                        )
+                        if key in linked
+                    }
+                    linked_classification = linked.get("accessibility_classification") or {}
+                    item["linked_local"]["accessibility_classification"] = {
+                        key: linked_classification[key]
+                        for key in ("status", "is_official_certification")
+                        if key in linked_classification
+                    }
+                    linked_accessibility = linked.get("accessibility") or {}
+                    item["linked_local"]["accessibility"] = {
+                        key: {field: value[field] for field in ("state", "community_state") if field in value}
+                        for key, value in linked_accessibility.items()
+                        if isinstance(value, dict)
+                    }
+                compact.append(item)
+            payload = {
+                "schema_version": self.schema_version,
+                "catalog_version": version,
+                "municipality": MUNICIPALITY,
+                "count": len(compact),
+                "complete": not metadata["limited"],
+                "coverage": metadata,
+                "results": compact,
+            }
+            cache.set(cache_key, payload, timeout=3600)
+        response_etag = request.headers.get("If-None-Match", "")
+        if etag in {token.strip() for token in response_etag.split(",")} or "*" in response_etag:
+            response = Response(status=304)
+        else:
+            response = Response(payload)
+        response["ETag"] = etag
+        return response

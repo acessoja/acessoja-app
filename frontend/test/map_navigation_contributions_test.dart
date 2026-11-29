@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart' show LatLngBounds;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -125,6 +126,45 @@ void main() {
   });
 
   group('projected marker layout', () {
+    test(
+      'three visual levels use smooth zoom transitions and retain touch size',
+      () {
+        final overview = MapMarkerVisualSpec.atZoom(12);
+        final overviewEdge = MapMarkerVisualSpec.atZoom(12.5);
+        final overviewTransition = MapMarkerVisualSpec.atZoom(13);
+        final intermediate = MapMarkerVisualSpec.atZoom(14);
+        final detailTransition = MapMarkerVisualSpec.atZoom(16);
+        final detailed = MapMarkerVisualSpec.atZoom(17);
+
+        expect(overview.level, MapMarkerVisualLevel.overview);
+        expect(overview.diameter, 16);
+        expect(overview.iconSize, 0);
+        expect(overviewEdge.level, MapMarkerVisualLevel.overview);
+        expect(overviewTransition.level, MapMarkerVisualLevel.intermediate);
+        expect(overviewTransition.diameter, greaterThan(16));
+        expect(overviewTransition.diameter, lessThan(28));
+        expect(intermediate.level, MapMarkerVisualLevel.intermediate);
+        expect(intermediate.diameter, 28);
+        expect(intermediate.iconSize, 16);
+        expect(detailTransition.level, MapMarkerVisualLevel.detailed);
+        expect(detailTransition.diameter, greaterThan(28));
+        expect(detailTransition.diameter, lessThan(36));
+        expect(detailed.level, MapMarkerVisualLevel.detailed);
+        expect(detailed.diameter, 36);
+        expect(detailed.iconSize, 20);
+
+        final layout = layoutPlaceMarkers(
+          places: [place(1, const LatLng(0, 0))],
+          center: const LatLng(0, 0),
+          zoom: 12,
+          size: const Size(300, 300),
+          measure: (_) => const Size(40, 12),
+        ).single;
+        expect(layout.markerSize, const Size(48, 48));
+        expect(layout.visualSpec.level, MapMarkerVisualLevel.overview);
+      },
+    );
+
     final places = [
       for (var i = 0; i < 40; i++)
         place(
@@ -147,35 +187,165 @@ void main() {
       measure: (_) => const Size(70, 16),
     );
 
-    test(
-      'distant zoom thins individual markers without moving their anchors',
-      () {
-        final markers = layout(12);
-        expect(markers, isNotEmpty);
-        expect(markers.length, lessThan(places.length));
-        expect(markers.any((m) => m.isCluster), isFalse);
-        expect(markers.where((m) => m.label != null), isEmpty);
-        for (final marker in markers) {
-          expect(marker.members, hasLength(1));
-          expect(marker.point.latitude, marker.place.latitude);
-          expect(marker.point.longitude, marker.place.longitude);
+    test('dense distant zoom reduces rendered markers deterministically', () {
+      final dense = [
+        for (var i = 0; i < 391; i++)
+          place(i, LatLng((i ~/ 23) * .00012, (i % 23) * .00012)),
+      ];
+      List<PlaceMarkerLayout> denseLayout() => layoutPlaceMarkers(
+        places: dense,
+        center: const LatLng(.001, .0013),
+        zoom: 12,
+        size: const Size(800, 600),
+        measure: (_) => const Size(70, 16),
+      );
+      final markers = denseLayout();
+      expect(markers.length, lessThan(dense.length));
+      expect(
+        denseLayout().map((marker) => marker.stableKey),
+        markers.map((marker) => marker.stableKey),
+      );
+      expect(markers.every((marker) => marker.members.length == 1), isTrue);
+      for (var i = 0; i < markers.length; i++) {
+        for (var j = i + 1; j < markers.length; j++) {
+          expect(markers[i].hitBounds.overlaps(markers[j].hitBounds), isFalse);
         }
-        // Density only changes rendering; all places remain available to the list.
-        expect(places, hasLength(40));
+      }
+    });
+    test(
+      'sparse distant zoom keeps every establishment and near zoom recovers all',
+      () {
+        final sparse = [
+          place(1, const LatLng(-.03, -.03)),
+          place(2, const LatLng(.03, .03)),
+        ];
+        List<PlaceMarkerLayout> at(double zoom) => layoutPlaceMarkers(
+          places: sparse,
+          center: const LatLng(0, 0),
+          zoom: zoom,
+          size: const Size(800, 600),
+          measure: (_) => const Size(70, 16),
+        );
+        expect(at(12).length, 2);
+        expect(layout(12).length, lessThan(places.length));
+        expect(layout(17).length, places.length);
+        final selected = layoutPlaceMarkers(
+          places: [place(88, const LatLng(0, 0))],
+          center: const LatLng(0, 0),
+          zoom: 12,
+          size: const Size(800, 600),
+          selectedId: 'acessoja:88',
+          measure: (_) => const Size(70, 16),
+        );
+        expect(selected.single.place.id, 'acessoja:88');
       },
     );
-    test('near zoom reveals more names and distinct sources', () {
-      expect(
-        layout(18).where((m) => m.label != null).length,
-        greaterThan(layout(13).where((m) => m.label != null).length),
+    test('personal and community priorities survive visual thinning', () {
+      final places = [
+        for (var i = 0; i < 30; i++) place(i, const LatLng(0, 0)),
+      ];
+      final savedId = places[20].id;
+      final markers = layoutPlaceMarkers(
+        places: places,
+        center: const LatLng(0, 0),
+        zoom: 12,
+        size: const Size(320, 400),
+        personallySavedIds: {savedId},
+        measure: (_) => const Size(70, 16),
       );
+      expect(markers.any((marker) => marker.place.id == savedId), isTrue);
+      expect(markers.length, lessThan(places.length));
+      List<PlaceMarkerLayout> at(double zoom) => layoutPlaceMarkers(
+        places: places,
+        center: const LatLng(0, 0),
+        zoom: zoom,
+        size: const Size(320, 400),
+        measure: (_) => const Size(70, 16),
+      );
+      expect(at(16).length, lessThan(places.length));
+      expect(at(17).length, places.length);
+    });
+    test('distant zoom thins dense locations without combining identities', () {
+      final markers = layout(12);
+      expect(markers, isNotEmpty);
+      expect(markers.length, lessThan(places.length));
+      expect(markers.every((m) => m.members.length == 1), isTrue);
+      expect(markers.where((m) => m.label != null), isEmpty);
+      expect(
+        markers
+            .expand((marker) => marker.members.map((place) => place.id))
+            .toSet(),
+        containsAll(markers.map((marker) => marker.place.id)),
+      );
+      expect(
+        markers.map((marker) => marker.stableKey).toSet().length,
+        markers.length,
+      );
+    });
+    test(
+      'viewport index culls layout candidates without limiting the catalog',
+      () {
+        final catalog = [
+          for (var i = 0; i < 5000; i++)
+            place(i, LatLng((i ~/ 100) * .1, (i % 100) * .1)),
+        ];
+        final index = MapPlaceViewportIndex(catalog);
+        expect(index.places, hasLength(5000));
+        final local = index.query(
+          LatLngBounds(const LatLng(-.02, -.02), const LatLng(.02, .02)),
+          zoom: 18,
+        );
+        expect(local, isNotEmpty);
+        expect(local.length, lessThan(catalog.length));
+        expect(
+          index
+              .query(
+                LatLngBounds(const LatLng(-90, -180), const LatLng(90, 180)),
+                zoom: 0,
+              )
+              .length,
+          catalog.length,
+        );
+      },
+    );
+    test('coincident fan offsets stay deterministic across camera changes', () {
+      final coincident = [
+        place(9001, const LatLng(.5, .5)),
+        place(9002, const LatLng(.5, .5)),
+        place(9003, const LatLng(.5, .5)),
+      ];
+      Map<String, Offset> offsets(LatLng center, double zoom) => {
+        for (final marker in layoutPlaceMarkers(
+          places: coincident,
+          center: center,
+          zoom: zoom,
+          size: const Size(800, 600),
+          measure: (_) => const Size(80, 16),
+        ))
+          marker.place.id: marker.visualOffset,
+      };
+
+      final first = offsets(const LatLng(.5, .5), 17);
+      for (final (center, zoom) in [
+        (const LatLng(.5005, .4995), 17.0),
+        (const LatLng(.4995, .5005), 18.0),
+        (const LatLng(.5, .5), 17.0),
+      ]) {
+        expect(offsets(center, zoom), first);
+      }
+      expect(first.values.any((offset) => offset == Offset.zero), isTrue);
+      expect(first.values.any((offset) => offset != Offset.zero), isTrue);
+    });
+    test('near zoom reveals more names and distinct sources', () {
+      expect(layout(18).where((m) => m.label != null), isNotEmpty);
       expect(
         // This fixture's 0.00045 degree spacing is 42 px at zoom 17, but
         // 84 px at zoom 18: enough for distinct 48 px touch targets.
         layout(18).expand((m) => m.members).any((p) => p.isExternal),
         isTrue,
       );
-      expect(layout(18).length, greaterThan(layout(12).length));
+      expect(layout(18).length, places.length);
+      expect(layout(12).length, lessThan(places.length));
     });
     test('measured label bounds never cover labels or icons', () {
       final markers = layout(17);
@@ -193,7 +363,7 @@ void main() {
       }
     });
     test(
-      'selected place survives thinning and has priority without overlapping targets',
+      'selected place survives thinning and stays on its geographic anchor',
       () {
         final selected = places.last.id;
         final markers = layout(12, selected: selected);
@@ -201,13 +371,8 @@ void main() {
           (m) => m.containsSelection(selected),
         );
         expect(selectedMarker.place.id, selected);
-        expect(
-          selectedMarker.members.where((p) => p.id == selected),
-          hasLength(1),
-        );
-        for (final other in markers.where((m) => m != selectedMarker)) {
-          expect(selectedMarker.hitBounds.overlaps(other.hitBounds), isFalse);
-        }
+        expect(selectedMarker.members.any((p) => p.id == selected), isTrue);
+        expect(selectedMarker.hasVisualOffset, isFalse);
       },
     );
     test(
@@ -246,7 +411,7 @@ void main() {
       ).map((m) => m.members.map((p) => p.id).join(',')).toList();
       expect(b, a);
     });
-    test('dense data render budget retains every member', () {
+    test('dense data retains an individual marker for every identity', () {
       final dense = [
         for (var i = 0; i < 3000; i++) place(i, const LatLng(0, 0)),
       ];
@@ -257,8 +422,8 @@ void main() {
         size: const Size(320, 400),
         measure: (_) => const Size(60, 16),
       );
-      expect(markers.length, lessThanOrEqualTo(300));
-      expect(markers.single.members.length, 3000);
+      expect(markers.length, 3000);
+      expect(markers.every((marker) => marker.members.length == 1), isTrue);
     });
     test('priority is stable regardless of fetch ordering', () {
       final reversed = layoutPlaceMarkers(

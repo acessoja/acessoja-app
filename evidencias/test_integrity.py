@@ -250,7 +250,9 @@ def test_on_commit_hint_fails_safely_and_rollback_registers_no_effect(
     case = report_review(reader, review)
     with django_capture_on_commit_callbacks(execute=True) as callbacks:
         decision(mod, case, action="keep")
-    assert len(callbacks) == 1
+    callback_names = {callback.__name__ for callback in callbacks}
+    assert "publication_changed" in callback_names
+    assert "bump_public_map_revision" in callback_names
     with patch("evidencias.moderation.cache.add", side_effect=RuntimeError("synthetic cache outage")):
         publication_changed()
     with django_capture_on_commit_callbacks(execute=True) as callbacks:

@@ -170,7 +170,14 @@ void main() {
           find.byKey(const ValueKey('route-end')),
         );
         expect(history.events.last['event'], 'cancelled');
+        await routes.tapVisible(
+          tester,
+          find.byKey(const ValueKey('route-cancel')),
+        );
+        await tester.pumpAndSettle();
         clock = clock.add(const Duration(seconds: 2));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await open(tester);
         await routes.selectRoute(tester, 'Café Externo');
         await routes.tapVisible(
           tester,

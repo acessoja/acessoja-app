@@ -2,6 +2,7 @@ import 'discovery_fixture.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
@@ -14,6 +15,7 @@ import 'route_cards_07_08_test.dart' as f;
 void main() {
   late List<http.Request> requests;
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     requests = [];
     AppHttp.client = MockClient((request) async {
       requests.add(request);

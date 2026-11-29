@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
@@ -18,6 +19,10 @@ import 'discovery_cards28_33_test.dart' as fixture;
 import 'map_sprint2_test.dart' as map;
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets(
     'retained snapshot, true empty and 8 internal identities with controlled outage',
     (tester) async {
@@ -47,6 +52,9 @@ void main() {
           },
       ];
       AppHttp.client = MockClient((request) async {
+        if (request.url.path.contains('modal-avaliacoes/recursos/')) {
+          return emptyAccessibilityResultsResponse();
+        }
         if ((request.url.path == '/api/locais/' ||
             request.url.path == '/api/locais/descoberta/')) {
           return asDiscoveryResponse(
@@ -155,11 +163,10 @@ void main() {
       await expectRegionalMarker();
       void expectCoincidentPlaces() {
         expect(find.text('4'), findsNothing);
-        expect(find.byIcon(Icons.layers_outlined), findsOneWidget);
-        expect(
-          find.byTooltip('4 locais na mesma coordenada. Abrir lista.'),
-          findsOneWidget,
-        );
+        for (var id = 1; id <= 4; id++) {
+          expect(find.byKey(ValueKey('map-place-acessoja:$id')), findsOneWidget);
+        }
+        expect(find.byIcon(Icons.layers_outlined), findsNothing);
       }
 
       expectCoincidentPlaces();

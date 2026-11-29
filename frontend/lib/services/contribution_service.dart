@@ -147,11 +147,11 @@ class ContributionService {
       _uri('avaliacoes/modal-avaliacoes/recursos/', {'local_id': '$localId'}),
     );
     try {
-      return AccessibilityResults.fromJson(
-        Map<String, dynamic>.from(
-          _decode(response.statusCode, response.bodyBytes) as Map,
-        ),
-      );
+      final decoded = _decode(response.statusCode, response.bodyBytes);
+      if (decoded is! Map) {
+        throw const FormatException('invalid_results_envelope');
+      }
+      return AccessibilityResults.fromJson(Map<String, dynamic>.from(decoded));
     } on FormatException catch (error) {
       if (kDebugMode) {
         debugPrint('Accessibility results V3 parse rejected: ${error.message}');

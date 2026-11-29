@@ -343,6 +343,13 @@ void main() {
       expect(calls, 2);
     },
   );
+  test('map projection is explicit and does not change the legacy default', () {
+    final mapQuery = DiscoveryQuery(unified: true, mapProjection: true);
+    final fullQuery = DiscoveryQuery(unified: true);
+    expect(mapQuery.parameters['projection'], 'map');
+    expect(fullQuery.parameters.containsKey('projection'), isFalse);
+    expect(mapQuery.identity, isNot(fullQuery.identity));
+  });
   for (final next in [
     'https://other.test/api/locais/?page=2',
     'http://user@localhost:8000/api/locais/',

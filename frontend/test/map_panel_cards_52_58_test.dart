@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/testing.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_application_1/screens/review_editor_screen.dart';
@@ -94,12 +95,13 @@ void apiFixture({List<http.Request>? requests}) {
 Future<void> chooseFromResults(WidgetTester tester, int id) async {
   await tester.tap(find.byKey(const ValueKey('map-results')));
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(ValueKey('cluster-member-acessoja:$id')));
+  await tester.tap(find.byKey(ValueKey('map-result-acessoja:$id')));
   await tester.pumpAndSettle();
 }
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     AppHttp.clearSession();
     apiFixture();
   });
@@ -444,7 +446,7 @@ void main() {
     },
   );
   test(
-    'CT-35 CT-41 CT-42 CT-44 CT-47 geometry retains distinct IDs and marks covered targets',
+    'CT-35 CT-41 CT-42 CT-44 CT-47 geometry retains distinct IDs and offsets coincident targets',
     () {
       final places = [
         MapPlace.internal({
@@ -473,14 +475,20 @@ void main() {
         measure: (_) => const Size(100, 18),
         reserved: [const Rect.fromLTWH(200, 100, 200, 200)],
       );
-      expect(rows.single.members.map((p) => p.id).toSet(), {
+      final members = rows.expand((row) => row.members).toList();
+      expect(members.map((place) => place.id).toSet(), {
         'acessoja:42',
         '42',
         'osm:node:other',
       });
-      expect(rows.single.occluded, isTrue);
-      expect(rows.single.label, isNull);
-      expect(rows.single.containsSelection('acessoja:42'), isTrue);
+      expect(members, hasLength(3));
+      expect(rows.every((row) => row.members.length == 1), isTrue);
+      expect(rows.where((row) => row.hasVisualOffset), hasLength(2));
+      expect(
+        rows.singleWhere((row) => row.place.id == 'acessoja:42')
+            .containsSelection('acessoja:42'),
+        isTrue,
+      );
     },
   );
   testWidgets(

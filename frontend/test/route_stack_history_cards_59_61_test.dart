@@ -58,6 +58,9 @@ void main() {
           'results': [f.osm],
         });
       }
+      if (request.url.path.endsWith('/recursos/')) {
+        return emptyAccessibilityResultsResponse();
+      }
       if (request.url.path == '/api/favoritos/') {
         return favoriteResponse([
           favoriteJson(
@@ -373,8 +376,8 @@ void main() {
     final pending = Completer<void>();
     history.onEvent = (_) => pending.future;
     await f.tapVisible(tester, find.byKey(const ValueKey('route-end')));
-    expect(controller.phase, NavigationPhase.ended);
-    expect(find.byType(NavigationPanel), findsNothing);
+    expect(controller.phase, NavigationPhase.choosingOrigin);
+    expect(find.byType(NavigationPanel), findsOneWidget);
     pending.complete();
     await tester.pumpAndSettle();
     expect(

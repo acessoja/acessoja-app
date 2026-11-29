@@ -186,7 +186,6 @@ void main() {
                       AdaptivePlaceLayer(
                         places: [place],
                         onSelect: (_) {},
-                        onCluster: (_, __) {},
                       ),
                     ],
                   ),

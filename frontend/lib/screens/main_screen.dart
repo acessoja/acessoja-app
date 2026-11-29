@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../services/discovery_controller.dart';
 import '../services/current_position.dart';
 import '../models/place_distance.dart';
@@ -46,6 +48,8 @@ import '../services/auth_session_controller.dart';
 import '../services/review_changes.dart';
 import '../services/card127_performance_probe.dart';
 import '../services/places_service.dart';
+import '../services/map_discovery_cache.dart';
+import '../services/map_index_repository.dart';
 import '../models/map_place.dart';
 import '../services/location_service.dart';
 import '../widgets/external_place_registration.dart';
@@ -55,7 +59,7 @@ import '../widgets/place_share_sheet.dart';
 import 'package:flutter/services.dart';
 
 import '../widgets/catalog_status.dart';
-import '../widgets/map_cluster_sheet.dart';
+import '../widgets/map_results_sheet.dart';
 import '../services/place_preview_controller.dart';
 import '../l10n/map_strings.dart';
 import '../widgets/map_search_sheet.dart';
@@ -111,6 +115,10 @@ class _MainScreenState extends SafeState<MainScreen>
     with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final PlacesService _placesService = const PlacesService();
+  final _mapDiscoveryCache = MapDiscoveryCache();
+  final _mapIndexRepository = MapIndexRepository();
+  bool _mapIndexReady = false;
+  int _mapIndexGeneration = 0;
   late final _externalDiscovery = ExternalDiscoveryController(
     service: _placesService,
     clock: widget.clock,
@@ -235,9 +243,9 @@ class _MainScreenState extends SafeState<MainScreen>
   LatLng _currentLocation = const LatLng(
     -16.3267,
     -48.9528,
-  ); // Default: Anápolis, GO
+  ); // Default: AnÃƒÂ¡polis, GO
   LatLng? _destinationLocation;
-  String _currentAddress = 'Anápolis, Goiás, Brasil';
+  String _currentAddress = 'AnÃƒÂ¡polis, GoiÃƒÂ¡s, Brasil';
   String _destinationAddress = '';
   String _destinationStreet = '';
   List<LatLng> _routePoints = [];
@@ -254,8 +262,7 @@ class _MainScreenState extends SafeState<MainScreen>
   int? _routeLocalId;
   int _routeRequest = 0;
   Timer? _viewportTimer;
-  // Recarrega os locais da área visível quando o mapa para de mover.
-  Timer? _areaSearchTimer;
+  // Recarrega os locais da ÃƒÂ¡rea visÃƒÂ­vel quando o mapa para de mover.
   Timer? _navigationTimer;
   LatLng _viewportCenter = const LatLng(-16.3267, -48.9528);
   LatLng? _pendingViewportCenter;
@@ -385,8 +392,11 @@ class _MainScreenState extends SafeState<MainScreen>
     }
   }
 
-  void _endNavigation() {
+  void _endNavigation({bool preservePlanning = false}) {
     if (_navigation.phase == NavigationPhase.ended) return;
+    final destination = _navigation.destination;
+    final origin = _navigation.origin;
+    final manualOrigin = _navigation.manualOrigin;
     _routeRequest++;
     _locationRequest++;
     _locating = false;
@@ -403,6 +413,12 @@ class _MainScreenState extends SafeState<MainScreen>
       _displayedRoute = null;
       _routeFitPending = false;
     });
+    if (preservePlanning && destination != null) {
+      _navigation.selectDestination(destination);
+      if (origin != null) {
+        _navigation.chooseOrigin(origin, manual: manualOrigin);
+      }
+    }
   }
 
   void _reviewRouteOrigin() {
@@ -472,7 +488,7 @@ class _MainScreenState extends SafeState<MainScreen>
     if (mounted && !opened) {
       _showErrorSnackBar(
         context.routeText(
-          'Não foi possível abrir as configurações. Revise as permissões do dispositivo.',
+          'NÃƒÂ£o foi possÃƒÂ­vel abrir as configuraÃƒÂ§ÃƒÂµes. Revise as permissÃƒÂµes do dispositivo.',
           'Unable to open settings. Review your device permissions.',
         ),
       );
@@ -499,30 +515,10 @@ class _MainScreenState extends SafeState<MainScreen>
     if (!opened) {
       _showErrorSnackBar(
         context.routeText(
-          'Não foi possível abrir o aplicativo externo. Continue no AcessoJá ou tente novamente.',
-          'Unable to open the external app. Continue in AcessoJá or try again.',
+          'N\u00e3o foi poss\u00edvel abrir o aplicativo externo. Continue no AcessoJ\u00e1 ou tente novamente.',
+          'Unable to open the external app. Continue in AcessoJ\u00e1 or try again.',
         ),
       );
-    }
-  }
-
-  Future<void> _openCluster(LatLng center, List<MapPlace> members) async {
-    final account = AppHttp.sessionRevision.value;
-    final selected = await showModalBottomSheet<MapPlace>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      constraints: BoxConstraints(
-        maxWidth: 680,
-        maxHeight: MediaQuery.sizeOf(context).height * .85,
-      ),
-      builder: (_) =>
-          MapClusterSheet(members: members, selectedId: _selectedPlaceId),
-    );
-    if (mounted &&
-        account == AppHttp.sessionRevision.value &&
-        selected != null) {
-      await _openLocalPreview(selected.toMap());
     }
   }
 
@@ -547,7 +543,11 @@ class _MainScreenState extends SafeState<MainScreen>
       return;
     }
     _preview.invalidate();
-    await _fetchEstablishments();
+    if (_mapIndexReady) {
+      await _refreshPublicMapIndex();
+    } else {
+      await _fetchEstablishments();
+    }
     if (!mounted || account != AppHttp.sessionRevision.value) {
       return;
     }
@@ -612,7 +612,7 @@ class _MainScreenState extends SafeState<MainScreen>
     if (!AppHttp.authenticated) {
       setState(
         () => _preferencesMessage = context.accessibilityText(
-          'Entre para usar preferências. A busca e os filtros manuais continuam disponíveis.',
+          'Entre para usar prefer\u00eancias. A busca e os filtros manuais continuam dispon\u00edveis.',
           'Sign in to use preferences. Search and manual filters remain available.',
         ),
       );
@@ -637,7 +637,7 @@ class _MainScreenState extends SafeState<MainScreen>
       if (revision != _filterRevision) {
         setState(
           () => _preferencesMessage = context.accessibilityText(
-            'Os filtros mudaram durante a consulta. Use a ação novamente para aplicar as preferências.',
+            'Os filtros mudaram durante a consulta. Use a a\u00e7\u00e3o novamente para aplicar as prefer\u00eancias.',
             'Filters changed during the request. Use the action again to apply preferences.',
           ),
         );
@@ -650,7 +650,7 @@ class _MainScreenState extends SafeState<MainScreen>
       if (preferences.resources.isEmpty) {
         setState(
           () => _preferencesMessage = context.accessibilityText(
-            'Sem preferências cadastradas. Você pode configurá-las; os filtros atuais foram preservados.',
+            'Sem prefer\u00eancias cadastradas. Voc\u00ea pode configur\u00e1-las; os filtros atuais foram preservados.',
             'No saved preferences. You can configure them; current filters were preserved.',
           ),
         );
@@ -749,7 +749,8 @@ class _MainScreenState extends SafeState<MainScreen>
     _searchRequest++;
     _internalNext = null;
     _internalPages.clear();
-    _internalQuery = null;
+    if (!_mapIndexReady) _internalQuery = null;
+    _mapDiscoveryCache.clear();
 
     if (!mounted) {
       return;
@@ -780,7 +781,7 @@ class _MainScreenState extends SafeState<MainScreen>
       _filterState = _filterState.deactivate();
       _preferencesMessage = !AppHttp.authenticated
           ? context.accessibilityText(
-              'Sessão encerrada. Entre novamente para usar suas preferências. Os filtros manuais continuam disponíveis.',
+              'SessÃƒÂ£o encerrada. Entre novamente para usar suas preferÃƒÂªncias. Os filtros manuais continuam disponÃƒÂ­veis.',
               'Session ended. Sign in again to use preferences. Manual filters remain available.',
             )
           : null;
@@ -788,13 +789,11 @@ class _MainScreenState extends SafeState<MainScreen>
       _nomeCompleto = '';
       _fotoPerfil = '';
       _visitConsent = false;
-      _internalLocals = [];
-      _externalDiscovery.clear();
+      if (!_mapIndexReady) _internalLocals = [];
     });
     _placesRevision.value++;
     _fetchEstablishments();
     _loadUserProfile();
-    _fetchExternalPlaces(_externalCenter);
   }
 
   @override
@@ -804,8 +803,7 @@ class _MainScreenState extends SafeState<MainScreen>
       _preferencesRequest++;
       _profileRequest++;
       _filterState = _filterState.deactivate();
-      _internalLocals = [];
-      _externalDiscovery.clear();
+      if (!_mapIndexReady) _internalLocals = [];
       _nomeCompleto = '';
       _fotoPerfil = '';
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -851,7 +849,7 @@ class _MainScreenState extends SafeState<MainScreen>
     final models =
         (_regionalScope
                 ? mergeMapPlaces([], _externalLocals)
-                : _unifiedLoaded
+                : _unifiedLoaded && !_localsLoadFailed
                 ? _internalLocals
                 : mergeMapPlaces(_internalLocals, external.values.toList()))
             .where(
@@ -959,6 +957,7 @@ class _MainScreenState extends SafeState<MainScreen>
     Card127PerformanceProbe.mark('main_screen_enter', once: true);
     WidgetsBinding.instance.addObserver(this);
     _externalDiscovery.addListener(_externalChanged);
+    unawaited(_externalDiscovery.restore());
     _catalog.addListener(_externalChanged);
     _preview.addListener(_previewChanged);
     AppHttp.sessionRevision.addListener(_sessionChanged);
@@ -967,9 +966,6 @@ class _MainScreenState extends SafeState<MainScreen>
     _navigation.addListener(_onNavigationChanged);
     unawaited(_historyRecorder.refresh());
     _loadUserProfile();
-
-    _fetchEstablishments(); // Preload all establishments
-    _fetchExternalPlaces(_externalCenter);
     if (widget.openSavedOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_navigateToSavedPlaces());
@@ -980,7 +976,7 @@ class _MainScreenState extends SafeState<MainScreen>
       });
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Visitante não fez login: não exibir "Login realizado com sucesso".
+      // Visitante nÃƒÂ£o fez login: nÃƒÂ£o exibir "Login realizado com sucesso".
       if (mounted && !widget.isGuest) {
         _showWelcomeBanner();
       }
@@ -1039,7 +1035,6 @@ class _MainScreenState extends SafeState<MainScreen>
     _preferencesRequest++;
     _profileRequest++;
     _viewportTimer?.cancel();
-    _areaSearchTimer?.cancel();
     _navigationTimer?.cancel();
     _navigation.removeListener(_onNavigationChanged);
     _historyRecorder.dispose();
@@ -1068,6 +1063,7 @@ class _MainScreenState extends SafeState<MainScreen>
       _discoveryNeedsRefresh = true;
       _preview.changedReview();
     }
+    if (_mapIndexReady) unawaited(_refreshPublicMapIndex());
   }
 
   int _lastResourceRevision = 0;
@@ -1127,7 +1123,7 @@ class _MainScreenState extends SafeState<MainScreen>
   }
 
   void _onMapRouteAnimationStatus(AnimationStatus status) {
-    // A transição muda as coordenadas globais sem reconstruir o mapa.
+    // A transiÃƒÂ§ÃƒÂ£o muda as coordenadas globais sem reconstruir o mapa.
     if (status == AnimationStatus.completed) _measureMapAreas();
   }
 
@@ -1159,7 +1155,7 @@ class _MainScreenState extends SafeState<MainScreen>
               (box.localToGlobal(Offset.zero, ancestor: surface) & box.size)
                   .intersect(Offset.zero & surface.size);
           rects.add(rect);
-          // O botão flutuante de acessibilidade não pode cobrir estes controles.
+          // O botÃƒÂ£o flutuante de acessibilidade nÃƒÂ£o pode cobrir estes controles.
           protected.add(rect);
         }
       }
@@ -1308,24 +1304,108 @@ class _MainScreenState extends SafeState<MainScreen>
         maxWidth: 680,
         maxHeight: MediaQuery.sizeOf(context).height * .85,
       ),
-      builder: (_) => MapClusterSheet(
-        members: members,
-        selectedId: _selectedPlaceId,
-        results: true,
-      ),
+      builder: (_) =>
+          MapResultsSheet(places: members, selectedId: _selectedPlaceId),
     );
     if (mounted && selected != null) {
       await _openLocalPreview(selected.toMap(), origin: 'results');
     }
   }
 
+  Future<void> _loadPublicMapIndex() async {
+    final generation = ++_mapIndexGeneration;
+    MapIndexSnapshot? cached;
+    try {
+      final clock = Stopwatch()..start();
+      cached = await _mapIndexRepository.readCached();
+      Card127PerformanceProbe.duration(
+        'map_index_local_read',
+        clock,
+        fields: {
+          'cache_hit': cached != null,
+          'place_count': cached?.places.length ?? 0,
+        },
+      );
+    } on Object catch (error) {
+      Card127PerformanceProbe.mark(
+        'map_index_local_read_failed',
+        fields: {'error_type': error.runtimeType.toString()},
+      );
+    }
+    if (!mounted || generation != _mapIndexGeneration) return;
+    if (cached != null) _applyPublicMapIndex(cached);
+    try {
+      final refreshed = await _mapIndexRepository.refresh(cached: cached);
+      if (!mounted || generation != _mapIndexGeneration) return;
+      _applyPublicMapIndex(refreshed);
+      if (!_mapIndexReady) _loadLegacyVisibleArea();
+    } on Object catch (error) {
+      if (!mounted || generation != _mapIndexGeneration) return;
+      if (cached == null) {
+        _loadLegacyVisibleArea();
+      } else {
+        setState(() => _localsLoadFailed = true);
+      }
+      Card127PerformanceProbe.mark(
+        'map_index_refresh_failed',
+        fields: {
+          'error_type': error.runtimeType.toString(),
+          'using_cached_index': cached != null,
+        },
+      );
+    }
+  }
+
+  void _applyPublicMapIndex(MapIndexSnapshot snapshot) {
+    setState(() {
+      _mapIndexReady = snapshot.complete;
+      _internalLocals = snapshot.places;
+      _internalCount = snapshot.places.length;
+      _internalNext = null;
+      _internalPages.clear();
+      _internalQuery = DiscoveryQuery(unified: true, mapProjection: true);
+      _internalBounds = null;
+      _discoveryScope = {
+        ...snapshot.coverage,
+        'index_complete': snapshot.complete,
+        'catalog_version': snapshot.version,
+      };
+      _unifiedLoaded = true;
+      _localsLoadFailed = false;
+      _isLoadingLocals = false;
+    });
+    _placesRevision.value++;
+    Card127PerformanceProbe.mark(
+      'map_index_ready',
+      fields: {
+        'place_count': snapshot.places.length,
+        'catalog_version': snapshot.version,
+        'complete': snapshot.complete,
+      },
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Card127PerformanceProbe.mark(
+        'map_first_markers_visible',
+        once: true,
+        fields: {'place_count': snapshot.places.length},
+      );
+    });
+  }
+
+  void _loadLegacyVisibleArea() {
+    if (!mounted || !_mapReady || _mapIndexReady) return;
+    final area = _mapController.camera.visibleBounds;
+    _internalBounds = [area.south, area.west, area.north, area.east];
+    unawaited(_fetchEstablishments());
+    unawaited(_fetchExternalPlaces(_mapController.camera.center));
+  }
+
+  Future<void> _refreshPublicMapIndex() => _loadPublicMapIndex();
+
   Future<void> _fetchEstablishments({bool more = false}) async {
     _internalDebounce?.cancel();
     more = more && !_internalFirstPending;
-    if (more &&
-        (_isLoadingLocals ||
-            _internalNext == null ||
-            _internalLocals.length >= DiscoveryController.maxLoaded)) {
+    if (more && (_isLoadingLocals || _internalNext == null)) {
       return;
     }
     final origin =
@@ -1339,29 +1419,56 @@ class _MainScreenState extends SafeState<MainScreen>
             ordering: _filterState.filters.ordering,
             state: _filterState,
             unified: true,
+            mapProjection: true,
             origin: origin,
             bounds: _internalBounds,
           );
+    if (_mapIndexReady && !more) {
+      setState(() {
+        _internalQuery = query;
+        _internalCount = _internalLocals.length;
+        _internalNext = null;
+        _localsLoadFailed = false;
+        _isLoadingLocals = false;
+      });
+      _placesRevision.value++;
+      return;
+    }
     final changed = _internalQuery?.identity != query.identity;
+    final sameCriteria = _sameMapCriteria(_internalQuery, query);
+    final keepKnownPlaces = changed && sameCriteria && !query.personal;
 
     final request = ++_internalRequest;
     final session = AppHttp.sessionRevision.value;
+    final cached = !more && !query.personal
+        ? _mapDiscoveryCache.get(query.identity, session: session)
+        : null;
     final link = more ? _internalNext : null;
     if (!more) {
       _internalFirstPending = true;
       _discoveryRestartRequired = false;
       _discoveryNeedsRefresh = false;
       _internalQuery = query;
-      _internalPages.clear();
+      if (changed) _internalPages.clear();
     }
     if (mounted) {
       setState(() {
         _isLoadingLocals = true;
         _localsLoadFailed = false;
         if (changed) {
-          _internalLocals = [];
           _internalNext = null;
           _internalCount = 0;
+          _internalPages.clear();
+          if (cached != null) {
+            _internalLocals = cached.places;
+          } else if (!keepKnownPlaces) {
+            _internalLocals = [];
+          }
+          if (cached != null) {
+            _internalCount = cached.count;
+            _discoveryScope = cached.scope;
+            _unifiedLoaded = cached.scope.isNotEmpty;
+          }
         }
       });
     }
@@ -1389,7 +1496,7 @@ class _MainScreenState extends SafeState<MainScreen>
       setState(() {
         _internalLocals = {
           for (final p in [
-            ...(more ? _internalLocals : <MapPlace>[]),
+            ...(more || keepKnownPlaces ? _internalLocals : <MapPlace>[]),
             ...page.places,
           ])
             p.id: p,
@@ -1400,6 +1507,22 @@ class _MainScreenState extends SafeState<MainScreen>
         _internalCount = page.count;
         _internalFirstPending = false;
       });
+      if (page.next == null &&
+          page.scope['limited'] != true &&
+          page.catalogVersion != null &&
+          !query.personal) {
+        _mapDiscoveryCache.put(
+          query.identity,
+          MapDiscoverySnapshot(
+            places: List.unmodifiable(_internalLocals),
+            count: _internalCount,
+            version: page.catalogVersion!,
+            scope: Map.unmodifiable(_discoveryScope),
+            session: session,
+            storedAt: DateTime.now(),
+          ),
+        );
+      }
     } catch (failure) {
       if (!mounted ||
           request != _internalRequest ||
@@ -1410,16 +1533,54 @@ class _MainScreenState extends SafeState<MainScreen>
         _localsLoadFailed = true;
         _discoveryRestartRequired =
             failure is PlacesException && failure.status == 409;
+        // Keep a previously useful map snapshot on network/server failure.
+        // A successful empty page, handled above, is the only authoritative empty result.
       });
     } finally {
       if (mounted && request == _internalRequest) {
         setState(() => _isLoadingLocals = false);
         _placesRevision.value++;
-        if (!more && !_localsLoadFailed && _internalNext != null) {
+        if (!more &&
+            !_localsLoadFailed &&
+            _internalNext != null &&
+            _internalNext != link) {
           unawaited(_loadRemainingEstablishments(request));
         }
       }
     }
+  }
+
+  bool _sameMapCriteria(DiscoveryQuery? previous, DiscoveryQuery next) {
+    if (previous == null || previous.unified != next.unified) return false;
+    final previousParameters = {...previous.parameters}..remove('bbox');
+    final nextParameters = {...next.parameters}..remove('bbox');
+    return previousParameters.length == nextParameters.length &&
+        previousParameters.entries.every(
+          (entry) => nextParameters[entry.key] == entry.value,
+        ) &&
+        jsonEncode(previous.privateBody) == jsonEncode(next.privateBody);
+  }
+
+  bool _boundsCover(
+    List<double> known,
+    List<double> requested, {
+    required double padding,
+  }) {
+    if (known.length != 4 || requested.length != 4) return false;
+    final height = known[2] - known[0];
+    var west = known[1], east = known[3];
+    if (east < west) east += 360;
+    var requestedWest = requested[1], requestedEast = requested[3];
+    if (requestedEast < requestedWest) requestedEast += 360;
+    if (requestedWest < west - 180) {
+      requestedWest += 360;
+      requestedEast += 360;
+    }
+    final width = east - west;
+    return requested[0] >= known[0] - height * padding &&
+        requested[2] <= known[2] + height * padding &&
+        requestedWest >= west - width * padding &&
+        requestedEast <= east + width * padding;
   }
 
   Future<void> _loadRemainingEstablishments(int initialRequest) async {
@@ -1427,8 +1588,7 @@ class _MainScreenState extends SafeState<MainScreen>
     while (mounted &&
         expectedRequest == _internalRequest &&
         _internalNext != null &&
-        !_localsLoadFailed &&
-        _internalLocals.length < DiscoveryController.maxLoaded) {
+        !_localsLoadFailed) {
       final previous = _internalNext;
       final previousCount = _internalLocals.length;
       await _fetchEstablishments(more: true);
@@ -1441,12 +1601,13 @@ class _MainScreenState extends SafeState<MainScreen>
     }
   }
 
-  Future<void> _fetchExternalPlaces(LatLng center) async {
+  Future<void> _fetchExternalPlaces(LatLng center, {bool force = false}) async {
     setState(() {
       _externalCenter = center;
       _areaMoved = false;
     });
-    await _externalDiscovery.load(ExternalAreaQuery(center, _externalRadius));
+    final requested = ExternalAreaQuery(center, _externalRadius);
+    await _externalDiscovery.load(requested, force: force);
   }
 
   void _scheduleInternalSearch(String value) {
@@ -1454,6 +1615,11 @@ class _MainScreenState extends SafeState<MainScreen>
       return;
     }
     if (value.trim() == _searchText.trim()) {
+      setState(() => _searchText = value);
+      _placesRevision.value++;
+      return;
+    }
+    if (_mapIndexReady) {
       setState(() => _searchText = value);
       _placesRevision.value++;
       return;
@@ -1483,15 +1649,6 @@ class _MainScreenState extends SafeState<MainScreen>
     _placesRevision.value++;
   }
 
-  void _scheduleAreaSearch() {
-    _areaSearchTimer?.cancel();
-    _areaSearchTimer = Timer(const Duration(milliseconds: 800), () {
-      if (mounted && _areaMoved && !_isRouting) {
-        unawaited(_searchVisibleArea(announce: false));
-      }
-    });
-  }
-
   Future<void> _searchVisibleArea({bool announce = true}) async {
     final camera = _mapController.camera;
     final corner = camera.visibleBounds.northEast;
@@ -1503,7 +1660,56 @@ class _MainScreenState extends SafeState<MainScreen>
     );
     _externalRadius = radius.ceil().clamp(100, 3000).toInt();
     final bounds = camera.visibleBounds;
-    _internalBounds = [bounds.south, bounds.west, bounds.north, bounds.east];
+    final requestedBounds = [
+      bounds.south,
+      bounds.west,
+      bounds.north,
+      bounds.east,
+    ];
+    if (_mapIndexReady) {
+      setState(() {
+        _externalCenter = camera.center;
+        _areaMoved = false;
+      });
+      await _fetchExternalPlaces(camera.center);
+      return;
+    }
+    final previousBounds = _internalBounds;
+    final origin =
+        PositionScope.read(context)?.point ??
+        (_freshLocation ? _currentLocation : null);
+    final requestedQuery = DiscoveryQuery(
+      filters: _filterState.filters,
+      search: _searchText,
+      ordering: _filterState.filters.ordering,
+      state: _filterState,
+      unified: true,
+      mapProjection: true,
+      origin: origin,
+      bounds: requestedBounds,
+    );
+    const precision = 2;
+    bool sameRegion(List<double>? a, List<double> b) =>
+        a != null &&
+        a.length == b.length &&
+        List.generate(a.length, (i) => i).every(
+          (i) =>
+              a[i].toStringAsFixed(precision) ==
+              b[i].toStringAsFixed(precision),
+        );
+    final sameCriteria = _sameMapCriteria(_internalQuery, requestedQuery);
+    final alreadyCovered =
+        previousBounds != null &&
+        sameCriteria &&
+        !requestedQuery.personal &&
+        _boundsCover(previousBounds, requestedBounds, padding: .25);
+    if (alreadyCovered ||
+        (sameRegion(previousBounds, requestedBounds) && sameCriteria)) {
+      setState(() => _areaMoved = false);
+      if (radius <= 3000) await _fetchExternalPlaces(camera.center);
+      return;
+    }
+    _internalBounds = requestedBounds;
     setState(() => _areaMoved = false);
     await Future.wait([
       _fetchEstablishments(),
@@ -1511,7 +1717,7 @@ class _MainScreenState extends SafeState<MainScreen>
     ]);
     if (announce && radius > 3000 && mounted) {
       _showErrorSnackBar(
-        'Catálogo consultado nesta área. Aproxime até 3 km para a busca externa complementar.',
+        'CatÃƒÂ¡logo consultado nesta ÃƒÂ¡rea. Aproxime atÃƒÂ© 3 km para a busca externa complementar.',
       );
     }
   }
@@ -1677,7 +1883,6 @@ class _MainScreenState extends SafeState<MainScreen>
         }
       }
       setState(() => _areaMoved = true);
-      _scheduleAreaSearch();
     } else if (result.kind == GeoKind.place && result.place != null) {
       await _openLocalPreview(result.place!.toMap());
     } else {
@@ -1755,7 +1960,7 @@ class _MainScreenState extends SafeState<MainScreen>
             ),
             Text(
               context.mapText(
-                'Ponto temporário. Planejar uma rota não cadastra nem avalia um local.',
+                'Ponto temporÃƒÂ¡rio. Planejar uma rota nÃƒÂ£o cadastra nem avalia um local.',
                 'Temporary point. Planning a route does not register or review a place.',
               ),
             ),
@@ -1972,7 +2177,7 @@ class _MainScreenState extends SafeState<MainScreen>
                             ],
                           ),
                           const SizedBox(height: 8),
-                          // Origem: só informa de onde a rota parte.
+                          // Origem: sÃƒÂ³ informa de onde a rota parte.
                           Row(
                             key: const ValueKey('search-origin'),
                             children: [
@@ -1991,7 +2196,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                   _hasLocation
                                       ? _currentAddress
                                       : context.mapText(
-                                          'Localização indisponível',
+                                          'LocalizaÃƒÂ§ÃƒÂ£o indisponÃƒÂ­vel',
                                           'Location unavailable',
                                         ),
                                   maxLines: 2,
@@ -2094,7 +2299,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                     Expanded(
                                       child: Text(
                                         context.mapText(
-                                          'Mostrando a área visível do mapa',
+                                          'Mostrando a ÃƒÂ¡rea visÃƒÂ­vel do mapa',
                                           'Showing the visible map area',
                                         ),
                                         style: TextStyle(
@@ -2259,12 +2464,12 @@ class _MainScreenState extends SafeState<MainScreen>
                                                     ),
                                                     if (address.isNotEmpty)
                                                       address,
-                                                  ].join(' · ') +
+                                                  ].join(' Ã‚Â· ') +
                                                   (external
                                                       ? '\n${context.mapText('Fonte: OpenStreetMap', 'Source: OpenStreetMap')}'
                                                       : '') +
                                                   (missing.isNotEmpty
-                                                      ? '\n${context.accessibilityText('Informações incompletas: ', 'Incomplete information: ')}'
+                                                      ? '\n${context.accessibilityText('InformaÃƒÂ§ÃƒÂµes incompletas: ', 'Incomplete information: ')}'
                                                             '${missing.map(context.featureLabel).join(', ')}'
                                                       : '') +
                                                   (inlineDistance &&
@@ -2276,8 +2481,8 @@ class _MainScreenState extends SafeState<MainScreen>
                                                 color: colors.muted,
                                               ),
                                             ),
-                                            // Sem localização não há distância
-                                            // a mostrar; evita "Distância..." cortado.
+                                            // Sem localizaÃƒÂ§ÃƒÂ£o nÃƒÂ£o hÃƒÂ¡ distÃƒÂ¢ncia
+                                            // a mostrar; evita "DistÃƒÂ¢ncia..." cortado.
                                             trailing:
                                                 !inlineDistance &&
                                                     distance != null
@@ -2310,10 +2515,7 @@ class _MainScreenState extends SafeState<MainScreen>
                           ],
                           if (_internalNext != null)
                             TextButton(
-                              onPressed:
-                                  _isLoadingLocals ||
-                                      _internalLocals.length >=
-                                          DiscoveryController.maxLoaded
+                              onPressed: _isLoadingLocals
                                   ? null
                                   : () => _fetchEstablishments(more: true),
                               child: Text(
@@ -2333,10 +2535,10 @@ class _MainScreenState extends SafeState<MainScreen>
                               child: Text(context.l10n.retry),
                             ),
                           const SizedBox(height: AppSpacing.md),
-                          // Alternativas quando o local não aparece na lista.
+                          // Alternativas quando o local nÃƒÂ£o aparece na lista.
                           Text(
                             context.mapText(
-                              'Não encontrou o local?',
+                              'NÃƒÂ£o encontrou o local?',
                               'Can\'t find the place?',
                             ),
                             style: TextStyle(
@@ -2380,7 +2582,7 @@ class _MainScreenState extends SafeState<MainScreen>
                             },
                           ),
                           // Contagens, fontes e estado da fonte externa ficam
-                          // recolhidos; não são o que a pessoa procura.
+                          // recolhidos; nÃƒÂ£o sÃƒÂ£o o que a pessoa procura.
                           ExpansionTile(
                             key: const ValueKey('discovery-details'),
                             tilePadding: EdgeInsets.zero,
@@ -2411,7 +2613,7 @@ class _MainScreenState extends SafeState<MainScreen>
                             color: colors.border,
                           ),
                           const SizedBox(height: 16),
-                          // Botão Confirmar (estilo azul e centralizado)
+                          // BotÃƒÂ£o Confirmar (estilo azul e centralizado)
                           Center(
                             child: SizedBox(
                               width: 220,
@@ -2545,12 +2747,12 @@ class _MainScreenState extends SafeState<MainScreen>
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(
-          context.routeText('Encerrar navegação?', 'End navigation?'),
+          context.routeText('Encerrar navega\u00e7\u00e3o?', 'End navigation?'),
         ),
         content: SingleChildScrollView(
           child: Text(
             context.routeText(
-              'Você pode continuar com este percurso ou encerrá-lo e voltar.',
+              'Voc\u00ea pode continuar com este percurso ou encerr\u00e1-lo e voltar.',
               'You can continue this route or end it and return.',
             ),
           ),
@@ -2614,7 +2816,7 @@ class _MainScreenState extends SafeState<MainScreen>
         _preview.close();
         _showErrorSnackBar(
           context.routeText(
-            'Local indisponível. Volte à busca para atualizar os resultados.',
+            'Local indispon\u00edvel. Volte \u00e0 busca para atualizar os resultados.',
             'Place unavailable. Return to search to update results.',
           ),
         );
@@ -2641,7 +2843,7 @@ class _MainScreenState extends SafeState<MainScreen>
         request.returnContext.account != account) {
       _showErrorSnackBar(
         context.routeText(
-          'Sessão alterada. Reabra a tela de origem para planejar a rota.',
+          'SessÃƒÂ£o alterada. Reabra a tela de origem para planejar a rota.',
           'Session changed. Reopen the source screen to plan the route.',
         ),
       );
@@ -2702,7 +2904,14 @@ class _MainScreenState extends SafeState<MainScreen>
       distanceUnit: _distanceUnit,
       distanceLabel: _formatDistance(_navigation.remainingDistance / 1000),
       onStart: guarded(_beginNavigation),
-      onEnd: guarded(_endNavigation),
+      onEnd: guarded(() {
+        final phase = _navigation.phase;
+        final active =
+            phase == NavigationPhase.running ||
+            phase == NavigationPhase.interrupted ||
+            phase == NavigationPhase.arrived;
+        _endNavigation(preservePlanning: active);
+      }),
       onRequestClose: guarded(() => unawaited(_requestRouteExit(operation))),
       onCalculate: guarded(_calculateChosenOrigin),
       onMapOrigin: guarded(() => _chooseMapOrigin(center)),
@@ -2878,6 +3087,12 @@ class _MainScreenState extends SafeState<MainScreen>
     final selected = local['source'] == 'openstreetmap'
         ? MapPlace.external(local)
         : MapPlace.internal(local);
+    if (_mapReady && selected.hasCoordinates) {
+      final point = LatLng(selected.latitude!, selected.longitude!);
+      if (!_mapController.camera.visibleBounds.contains(point)) {
+        _mapController.move(point, math.max(16, _mapController.camera.zoom));
+      }
+    }
     await _preview.select(selected, entryOrigin: origin);
   }
 
@@ -3013,12 +3228,12 @@ class _MainScreenState extends SafeState<MainScreen>
           body: GuestAccess(
             icon: saved ? Icons.bookmark_outline : Icons.rate_review_outlined,
             title: expired
-                ? 'Sua sessão expirou'
+                ? 'Sua sessÃƒÂ£o expirou'
                 : saved
-                ? 'Seus lugares favoritos, em um só lugar'
-                : 'Compartilhe sua experiência',
+                ? 'Seus lugares favoritos, em um sÃƒÂ³ lugar'
+                : 'Compartilhe sua experiÃƒÂªncia',
             description: expired
-                ? 'Entre novamente para continuar nesta área.'
+                ? 'Entre novamente para continuar nesta ÃƒÂ¡rea.'
                 : saved
                 ? 'Entre na sua conta para salvar estabelecimentos, organizar suas listas e encontrar seus lugares favoritos sempre que precisar.'
                 : 'Entre na sua conta para avaliar a acessibilidade dos estabelecimentos e ajudar outras pessoas a encontrar lugares mais inclusivos.',
@@ -3287,7 +3502,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                     options: MapOptions(
                                       backgroundColor: colors.pageBackground,
                                       initialCenter:
-                                          _currentLocation, // Anápolis, GO default
+                                          _currentLocation, // AnÃƒÂ¡polis, GO default
                                       initialZoom: 14.5,
                                       interactionOptions:
                                           const InteractionOptions(
@@ -3306,30 +3521,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                               if (!mounted) {
                                                 return;
                                               }
-                                              final area = _mapController
-                                                  .camera
-                                                  .visibleBounds;
-                                              final query = _internalQuery;
-                                              if (!_unifiedLoaded &&
-                                                  query?.unified != true) {
-                                                _catalog.reset(
-                                                  DiscoveryQuery(
-                                                    search: _searchText,
-                                                    filters:
-                                                        _filterState.filters,
-                                                    ordering:
-                                                        query?.ordering ??
-                                                        'name',
-                                                    origin: query?.origin,
-                                                    bounds: [
-                                                      area.south,
-                                                      area.west,
-                                                      area.north,
-                                                      area.east,
-                                                    ],
-                                                  ),
-                                                );
-                                              }
+                                              unawaited(_loadPublicMapIndex());
                                             });
                                         if (_routeFitPending) {
                                           WidgetsBinding.instance
@@ -3348,55 +3540,59 @@ class _MainScreenState extends SafeState<MainScreen>
                                       },
                                       onLongPress: (_, point) =>
                                           _choosePoint(initial: point),
-                                      onPositionChanged:
-                                          (position, hasGesture) {
-                                            if (hasGesture) _cameraRevision++;
-                                            if (_routeFitPending) {
-                                              WidgetsBinding.instance
-                                                  .addPostFrameCallback((_) {
-                                                    if (mounted) {
-                                                      _fitRouteBounds();
-                                                    }
-                                                  });
-                                            }
-                                            if (hasGesture &&
-                                                _navigation.phase ==
-                                                    NavigationPhase.running &&
-                                                _navigation.follow) {
-                                              _navigation.setFollow(false);
-                                            }
-                                            _pendingViewportCenter =
-                                                position.center;
-                                            _pendingViewportGesture =
-                                                _pendingViewportGesture ||
-                                                hasGesture;
-                                            if (_viewportTimer?.isActive ==
-                                                true) {
+                                      onPositionChanged: (position, hasGesture) {
+                                        if (hasGesture) _cameraRevision++;
+                                        if (_routeFitPending) {
+                                          WidgetsBinding.instance
+                                              .addPostFrameCallback((_) {
+                                                if (mounted) {
+                                                  _fitRouteBounds();
+                                                }
+                                              });
+                                        }
+                                        if (hasGesture &&
+                                            _navigation.phase ==
+                                                NavigationPhase.running &&
+                                            _navigation.follow) {
+                                          _navigation.setFollow(false);
+                                        }
+                                        _pendingViewportCenter =
+                                            position.center;
+                                        _pendingViewportGesture =
+                                            _pendingViewportGesture ||
+                                            hasGesture;
+                                        if (_viewportTimer?.isActive == true) {
+                                          return;
+                                        }
+                                        _viewportTimer = Timer(
+                                          const Duration(milliseconds: 100),
+                                          () {
+                                            if (!mounted) {
                                               return;
                                             }
-                                            _viewportTimer = Timer(
-                                              const Duration(milliseconds: 100),
-                                              () {
-                                                if (!mounted) {
-                                                  return;
-                                                }
-                                                setState(() {
-                                                  if (_pendingViewportCenter !=
-                                                      null) {
-                                                    _viewportCenter =
-                                                        _pendingViewportCenter!;
-                                                  }
-                                                  if (_pendingViewportGesture) {
-                                                    _areaMoved = true;
-                                                  }
-                                                });
-                                                if (_pendingViewportGesture) {
-                                                  _scheduleAreaSearch();
-                                                }
-                                                _pendingViewportGesture = false;
-                                              },
-                                            );
+                                            if (_pendingViewportCenter !=
+                                                null) {
+                                              _viewportCenter =
+                                                  _pendingViewportCenter!;
+                                            }
+                                            if (_pendingViewportGesture) {
+                                              if (!_areaMoved) {
+                                                setState(
+                                                  () => _areaMoved = true,
+                                                );
+                                              }
+                                              if (!_mapIndexReady) {
+                                                unawaited(
+                                                  _searchVisibleArea(
+                                                    announce: false,
+                                                  ),
+                                                );
+                                              }
+                                            }
+                                            _pendingViewportGesture = false;
                                           },
+                                        );
+                                      },
                                     ),
                                     children: [
                                       tiles,
@@ -3415,15 +3611,36 @@ class _MainScreenState extends SafeState<MainScreen>
                                       if (_navigation.phase !=
                                           NavigationPhase.running)
                                         AdaptivePlaceLayer(
-                                          places: _matchingLocals
-                                              .map(
-                                                (p) =>
-                                                    p['source'] ==
-                                                        'openstreetmap'
-                                                    ? MapPlace.external(p)
-                                                    : MapPlace.internal(p),
-                                              )
-                                              .toList(),
+                                          places: [
+                                            ..._matchingLocals.map(
+                                              (p) =>
+                                                  p['source'] == 'openstreetmap'
+                                                  ? MapPlace.external(p)
+                                                  : MapPlace.internal(p),
+                                            ),
+                                            if (_preview.visible &&
+                                                _preview.place != null &&
+                                                _filterState.matches(
+                                                  _preview.place!,
+                                                ) &&
+                                                _preview.place!.matches(
+                                                  _searchText,
+                                                ) &&
+                                                !_matchingLocals.any(
+                                                  (p) =>
+                                                      (p['source'] ==
+                                                                  'openstreetmap'
+                                                              ? MapPlace.external(
+                                                                  p,
+                                                                )
+                                                              : MapPlace.internal(
+                                                                  p,
+                                                                ))
+                                                          .id ==
+                                                      _preview.place!.id,
+                                                ))
+                                              _preview.place!,
+                                          ],
                                           selectedId: _selectedPlaceId,
                                           onReturnFocusTarget: (node) =>
                                               _panelReturnFocus = node,
@@ -3438,7 +3655,6 @@ class _MainScreenState extends SafeState<MainScreen>
                                           ),
                                           onSelect: (place) =>
                                               _openLocalPreview(place.toMap()),
-                                          onCluster: _openCluster,
                                         ),
                                       if (_selectedPoint != null)
                                         MarkerLayer(
@@ -3504,9 +3720,9 @@ class _MainScreenState extends SafeState<MainScreen>
                                                   ),
                                                 ),
                                               ),
-                                            // Só mostra o ponto azul quando a localização real foi
-                                            // obtida. Antes disso, Anápolis é apenas o centro de
-                                            // referência do mapa e não deve parecer a posição do usuário.
+                                            // SÃƒÂ³ mostra o ponto azul quando a localizaÃƒÂ§ÃƒÂ£o real foi
+                                            // obtida. Antes disso, AnÃƒÂ¡polis ÃƒÂ© apenas o centro de
+                                            // referÃƒÂªncia do mapa e nÃƒÂ£o deve parecer a posiÃƒÂ§ÃƒÂ£o do usuÃƒÂ¡rio.
                                             if (_hasLocation)
                                               Marker(
                                                 point: _currentLocation,
@@ -3998,7 +4214,7 @@ class _MainScreenState extends SafeState<MainScreen>
       _matchingLocals.where((local) => _localPoint(local) == null).length;
   String get _externalObtainedTime {
     final date = _externalDiscovery.obtainedAt?.toLocal();
-    return date == null ? '—' : _formatDiscoveryTime(date);
+    return date == null ? 'Ã¢â‚¬â€' : _formatDiscoveryTime(date);
   }
 
   String _formatDiscoveryTime(DateTime value) {
@@ -4012,14 +4228,17 @@ class _MainScreenState extends SafeState<MainScreen>
     final status = sources is Map ? sources['openstreetmap'] : null;
     return switch (status) {
       'complete' => context.mapText(
-        'cobertura completa do catálogo',
+        'cobertura completa do catÃƒÂ¡logo',
         'complete catalog coverage',
       ),
       'partial' => context.mapText(
-        'cobertura parcial do catálogo',
+        'cobertura parcial do catÃƒÂ¡logo',
         'partial catalog coverage',
       ),
-      _ => context.mapText('catálogo indisponível', 'catalog unavailable'),
+      _ => context.mapText(
+        'catÃƒÂ¡logo indisponÃƒÂ­vel',
+        'catalog unavailable',
+      ),
     };
   }
 
@@ -4040,7 +4259,7 @@ class _MainScreenState extends SafeState<MainScreen>
       if (_internalBounds != null)
         Text(
           context.mapText(
-            'Locais sem coordenadas ficam fora desta consulta por área.',
+            'Locais sem coordenadas ficam fora desta consulta por ÃƒÂ¡rea.',
             'Places without coordinates are excluded from this area query.',
           ),
         ),
@@ -4065,13 +4284,13 @@ class _MainScreenState extends SafeState<MainScreen>
       if (_regionalScope)
         Text(
           context.mapText(
-            'Lote regional de até $_externalRadius m; pode ser limitado pelo provedor. Filtros e priorização valem neste lote, sem contagem global da cidade.',
+            'Lote regional de atÃƒÂ© $_externalRadius m; pode ser limitado pelo provedor. Filtros e priorizaÃƒÂ§ÃƒÂ£o valem neste lote, sem contagem global da cidade.',
             'Regional batch within $_externalRadius m; may be provider-limited. Filters and prioritization apply to this batch, without a city-wide total.',
           ),
         ),
       Text(
         context.mapText(
-          '$_visiblePlaceCount locais carregados nesta visualização',
+          '$_visiblePlaceCount locais carregados nesta visualizaÃƒÂ§ÃƒÂ£o',
           '$_visiblePlaceCount loaded places in this view',
         ),
       ),
@@ -4086,7 +4305,7 @@ class _MainScreenState extends SafeState<MainScreen>
       if (_unifiedLoaded && _discoveryScope['limited'] == true)
         Text(
           context.mapText(
-            'Recorte limitado no servidor; esta contagem não representa toda a cidade. Refine a área ou os filtros.',
+            'Recorte limitado no servidor; esta contagem nÃƒÂ£o representa toda a cidade. Refine a ÃƒÂ¡rea ou os filtros.',
             'Server scope limit reached; this count does not cover the whole city. Refine area or filters.',
           ),
         ),
@@ -4094,16 +4313,8 @@ class _MainScreenState extends SafeState<MainScreen>
           _internalQuery?.origin == null)
         Text(
           context.mapText(
-            'Sem origem válida: desempate por nome.',
+            'Sem origem vÃƒÂ¡lida: desempate por nome.',
             'No valid origin: name is used for tie-breaking.',
-          ),
-        ),
-      if (_internalLocals.length >= DiscoveryController.maxLoaded &&
-          _internalNext != null)
-        Text(
-          context.mapText(
-            'Limite de 1.000 resultados carregados. Refine a área ou os filtros.',
-            '1,000 loaded results limit reached. Refine area or filters.',
           ),
         ),
       if (_discoveryNeedsRefresh)
@@ -4112,7 +4323,7 @@ class _MainScreenState extends SafeState<MainScreen>
           onPressed: () => _fetchEstablishments(),
           child: Text(
             context.mapText(
-              'Informações atualizadas. Atualizar a ordem da busca',
+              'InformaÃƒÂ§ÃƒÂµes atualizadas. Atualizar a ordem da busca',
               'Information updated. Refresh search ordering',
             ),
           ),
@@ -4123,7 +4334,7 @@ class _MainScreenState extends SafeState<MainScreen>
           onPressed: () => _fetchEstablishments(),
           child: Text(
             context.mapText(
-              'As informações mudaram. Reiniciar busca',
+              'As informaÃƒÂ§ÃƒÂµes mudaram. Reiniciar busca',
               'Information changed. Restart search',
             ),
           ),
@@ -4143,7 +4354,7 @@ class _MainScreenState extends SafeState<MainScreen>
         Text(
           context.mapText(
             'Descoberta persistente: ${_internalLocals.length} / $_internalCount carregados da consulta atual.',
-            'AcessoJá: ${_internalLocals.length} / $_internalCount loaded from the current query.',
+            'AcessoJÃƒÂ¡: ${_internalLocals.length} / $_internalCount loaded from the current query.',
           ),
         ),
         Text(
@@ -4154,23 +4365,27 @@ class _MainScreenState extends SafeState<MainScreen>
         ),
         Text(
           context.mapText(
-            'Consulta regional externa separada: ${_externalLocals.length}; raio $_externalRadius m. Não compõe o total consolidado.',
+            'Consulta regional externa separada: ${_externalLocals.length}; raio $_externalRadius m. NÃƒÂ£o compÃƒÂµe o total consolidado.',
             'External places loaded: ${_externalLocals.length}; queried radius: $_externalRadius m. This batch may be limited.',
           ),
         ),
         if (_areaMoved)
-          Text(
-            context.mapText(
-              'A câmera mudou; Buscar nesta área confirma outra consulta.',
-              'The camera moved; Search this area confirms another query.',
+          TextButton(
+            key: const ValueKey('map-search-visible-area'),
+            onPressed: () => _searchVisibleArea(),
+            child: Text(
+              context.mapText(
+                'Buscar locais externos nesta ?rea',
+                'Search external places in this area',
+              ),
             ),
           ),
       ],
       if (_isLoadingExternal)
         Text(
           context.mapText(
-            'Buscando locais externos…',
-            'Loading external places…',
+            'Buscando locais externos\u2026',
+            'Loading external places\u2026',
           ),
         ),
       if (_localsLoadFailed)
@@ -4178,8 +4393,8 @@ class _MainScreenState extends SafeState<MainScreen>
           liveRegion: true,
           child: Text(
             context.mapText(
-              'Não foi possível atualizar os locais do AcessoJá. Abra a pesquisa para tentar novamente.',
-              'Could not refresh AcessoJá places. Open search to retry.',
+              'N\u00e3o foi poss\u00edvel atualizar os locais do AcessoJ\u00e1. Abra a pesquisa para tentar novamente.',
+              'Could not refresh AcessoJ\u00e1 places. Open search to retry.',
             ),
           ),
         ),
@@ -4190,14 +4405,14 @@ class _MainScreenState extends SafeState<MainScreen>
       if (!_hasLocation && _locationMessage == null)
         Text(
           context.routeText(
-            'Anápolis é o centro de referência. Sua localização ainda não foi solicitada.',
-            'Anápolis is the reference center. Your location has not been requested yet.',
+            'AnÃƒÂ¡polis ÃƒÂ© o centro de referÃƒÂªncia. Sua localizaÃƒÂ§ÃƒÂ£o ainda nÃƒÂ£o foi solicitada.',
+            'AnÃƒÂ¡polis is the reference center. Your location has not been requested yet.',
           ),
         ),
       if (_externalTruncated)
         Text(
           context.accessibilityText(
-            'Resultados limitados antes dos filtros. Aproxime o mapa ou busque outra área.',
+            'Resultados limitados antes dos filtros. Aproxime o mapa ou busque outra ÃƒÂ¡rea.',
             'Results are limited before filtering. Zoom in or search another area.',
           ),
         ),
@@ -4208,14 +4423,14 @@ class _MainScreenState extends SafeState<MainScreen>
           _matchingLocals.isEmpty)
         Text(
           context.accessibilityText(
-            'Nenhum local corresponde aos dados e filtros atuais. Isso não comprova ausência de recursos.',
+            'Nenhum local corresponde aos dados e filtros atuais. Isso nÃƒÂ£o comprova ausÃƒÂªncia de recursos.',
             'No place matches the available data and current filters. This does not prove features are absent.',
           ),
         ),
       if (_internalBounds != null)
         Text(
           context.mapText(
-            'Área pesquisada ativa; sem coordenadas ficam fora da consulta.',
+            'ÃƒÂrea pesquisada ativa; sem coordenadas ficam fora da consulta.',
             'Searched area active; places without coordinates are outside this query.',
           ),
         ),
@@ -4224,14 +4439,17 @@ class _MainScreenState extends SafeState<MainScreen>
           key: const ValueKey('status-remove-search-area'),
           onPressed: _removeSearchArea,
           child: Text(
-            context.mapText('Remover área pesquisada', 'Remove searched area'),
+            context.mapText(
+              'Remover ÃƒÂ¡rea pesquisada',
+              'Remove searched area',
+            ),
           ),
         ),
       if (_externalDiscovery.usable &&
           (_externalDiscovery.stale || _externalError != null))
         Text(
           context.mapText(
-                'Mostrando dados externos anteriores; última obtenção: ',
+                'Mostrando dados externos anteriores; \u00faltima obten\u00e7\u00e3o: ',
                 'Showing earlier external data; last fetched: ',
               ) +
               _externalObtainedTime,
@@ -4243,7 +4461,7 @@ class _MainScreenState extends SafeState<MainScreen>
             'Retry available after ${_formatDiscoveryTime(_externalDiscovery.retryUntil!)}.',
           ),
         ),
-      // Os filtros ativos já aparecem no topo da folha de busca.
+      // Os filtros ativos jÃƒÂ¡ aparecem no topo da folha de busca.
       Wrap(
         spacing: 8,
         children: [
@@ -4251,7 +4469,7 @@ class _MainScreenState extends SafeState<MainScreen>
             key: const ValueKey('map-refresh-external'),
             onPressed: _isLoadingExternal || !_externalDiscovery.canRetry
                 ? null
-                : () => _fetchExternalPlaces(_externalCenter),
+                : () => _fetchExternalPlaces(_externalCenter, force: true),
             child: Text(
               _externalError != null
                   ? context.mapText(
@@ -4259,7 +4477,7 @@ class _MainScreenState extends SafeState<MainScreen>
                       'Retry external source',
                     )
                   : context.mapText(
-                      'Atualizar área consultada',
+                      'Atualizar ÃƒÂ¡rea consultada',
                       'Refresh searched area',
                     ),
             ),
