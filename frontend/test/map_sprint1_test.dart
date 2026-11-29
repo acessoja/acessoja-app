@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -55,6 +56,7 @@ Widget _harness(Widget child) {
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     AppHttp.client = MockClient((request) async {
       final path = request.url.path;
       if (path.contains('perfil')) {

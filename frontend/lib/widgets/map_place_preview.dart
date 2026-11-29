@@ -339,7 +339,7 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                       label: Text(context.l10n.share),
                     ),
                   ];
-                  if (expanded && widget.coordinator?.unavailable != true) {
+                  if (widget.coordinator?.unavailable != true) {
                     actions.add(
                       PlaceMapsLink(
                         place: p.toMap(),

@@ -11,6 +11,7 @@ class DiscoveryQuery {
   final List<double>? bounds;
   final DiscoveryFilterState? state;
   final bool unified;
+  final bool mapProjection;
   DiscoveryQuery({
     this.search = '',
     this.ordering = 'name',
@@ -19,6 +20,7 @@ class DiscoveryQuery {
     this.bounds,
     this.state,
     this.unified = false,
+    this.mapProjection = false,
   }) : filters = filters ?? DiscoveryFilters();
   String get identity {
     final values = parameters;
@@ -36,6 +38,7 @@ class DiscoveryQuery {
   Map<String, String> get parameters => {
     'paginated': 'true',
     'page_size': '20',
+    if (mapProjection) 'projection': 'map',
     'ordering': ordering == 'proximity' && origin == null ? 'name' : ordering,
     if (search.trim().isNotEmpty) 'search': search.trim(),
     if (filters.resources.isNotEmpty)

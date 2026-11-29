@@ -7,6 +7,7 @@ import uuid
 
 from django.contrib.auth.models import Permission
 from django.core.cache import cache
+from django.db import transaction
 from django.test import Client
 from django.utils import timezone
 import pytest
@@ -31,9 +32,19 @@ from .models import (
 )
 from .moderation import decide
 from .projection import freshness
+from .signals import schedule_public_map_revision_bump
 
 pytestmark = pytest.mark.django_db
 PASSWORD = "Synthetic-quality!53829"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_public_map_revision_bump_waits_for_source_transaction_commit():
+    with patch("evidencias.signals.bump_public_map_revision") as bump:
+        with transaction.atomic():
+            schedule_public_map_revision_bump()
+            bump.assert_not_called()
+        bump.assert_called_once_with()
 
 
 def client_for(user):

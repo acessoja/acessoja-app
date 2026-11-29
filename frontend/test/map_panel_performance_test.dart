@@ -93,7 +93,6 @@ void main() {
                         places: places,
                         selectedId: places[value % places.length].id,
                         onSelect: (_) {},
-                        onCluster: (_, __) {},
                       );
                     },
                   ),

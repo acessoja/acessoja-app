@@ -304,11 +304,12 @@ def main():
             click("Fechar resumo")
             assert page.get_by_role("button", name="Fechar resumo", exact=True).count() == 0
             record("CT-11 close restores map", screenshot=capture("08_mobile_fechado"))
-            click("5 locais. Abrir agrupamento.", "place")
-            record("CT-35 CT-41 real cluster lists coincident members", screenshot=capture("13_agrupamento"))
             click("Grupo sintético 3", "place")
             page.get_by_text("Grupo sintético 3", exact=True).wait_for()
-            record("CT-41 select a coincident member", screenshot=capture("14_membro_selecionado"))
+            record(
+                "CT-35 CT-41 individual coincident marker remains selectable",
+                screenshot=capture("13_marcador_individual"),
+            )
             page.keyboard.press("Tab")
             assert page.evaluate("document.activeElement !== document.body")
             record("CT-51 keyboard focus traverses actual web semantics")

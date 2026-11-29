@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/app_theme.dart';
 import 'package:flutter_application_1/l10n/generated/app_localizations.dart';
 import 'package:flutter_application_1/models/map_marker_layout.dart';
@@ -24,7 +25,7 @@ import 'package:flutter_application_1/services/places_service.dart';
 import 'package:flutter_application_1/services/contribution_service.dart';
 import 'package:flutter_application_1/services/location_service.dart';
 import 'package:flutter_application_1/widgets/adaptive_place_layer.dart';
-import 'package:flutter_application_1/widgets/map_cluster_sheet.dart';
+import 'package:flutter_application_1/widgets/map_results_sheet.dart';
 import 'package:flutter_application_1/widgets/map_place_preview.dart';
 import 'package:flutter_application_1/widgets/external_place_registration.dart';
 import 'package:flutter_application_1/widgets/navigation_panel.dart';
@@ -58,7 +59,7 @@ Map<String, dynamic> own(int id) => {
 Map<String, dynamic> osm({int? linked}) => {
   'source': 'openstreetmap',
   'external_id': 'osm:node:900',
-  'nome': 'Café OSM',
+  'nome': 'CafÃ© OSM',
   'categoria': 'cafeteria',
   'endereco': '',
   'latitude': -16.329,
@@ -146,6 +147,30 @@ http.Response jsonResponse(Object data, [int status = 200]) =>
       status,
       headers: {'content-type': 'application/json; charset=utf-8'},
     );
+http.Response mapIndexResponse(List<Map<String, dynamic>> rows) =>
+    http.Response.bytes(
+      utf8.encode(
+        jsonEncode({
+          'schema_version': 1,
+          'catalog_version': 'fixture-v1',
+          'municipality': 'fixture',
+          'count': rows.length,
+          'complete': true,
+          'coverage': {'coverage_complete': false},
+          'results': [
+            for (final row in rows)
+              {
+                ...row,
+                'canonical_id': row['id_local'] != null
+                    ? 'acessoja:${row['id_local']}'
+                    : row['external_id'],
+              },
+          ],
+        }),
+      ),
+      200,
+      headers: {'content-type': 'application/json', 'etag': '"fixture-v1"'},
+    );
 Future<void> tapVisible(WidgetTester tester, Finder target) async {
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
@@ -168,6 +193,8 @@ Future<void> pumpMain(WidgetTester tester, {String locale = 'pt'}) async {
   await tester.pumpAndSettle();
   await tester.pump(const Duration(seconds: 5));
   await tester.pumpAndSettle();
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.pumpAndSettle();
   tester
       .widget<FlutterMap>(find.byType(FlutterMap))
       .mapController!
@@ -178,8 +205,12 @@ Future<void> pumpMain(WidgetTester tester, {String locale = 'pt'}) async {
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     AppHttp.clearSession();
-    AppHttp.client = MockClient((_) async => jsonResponse([]));
+    AppHttp.client = MockClient((request) async =>
+        request.url.path.contains('modal-avaliacoes/recursos/')
+            ? emptyAccessibilityResultsResponse()
+            : jsonResponse([]));
   });
   tearDown(() => AppHttp.client.close());
 
@@ -445,48 +476,39 @@ void main() {
 
   group('marker placement and density', () {
     for (final count in [5, 50, 500]) {
-      test(
-        '$count nearby places remain individually addressable without moved coordinates',
-        () {
-          final places = [
-            for (var id = 1; id <= count; id++)
-              at(id, LatLng((id ~/ 25) * .00003, (id % 25) * .00003)),
-          ];
-          final layouts = layoutPlaceMarkers(
-            places: places,
-            center: const LatLng(.0003, .0003),
-            zoom: 18,
-            size: const Size(800, 600),
-            measure: (_) => const Size(150, 32),
+      test('$count nearby places retain their exact projected anchors', () {
+        final places = [
+          for (var id = 1; id <= count; id++)
+            at(id, LatLng((id ~/ 25) * .00003, (id % 25) * .00003)),
+        ];
+        final layouts = layoutPlaceMarkers(
+          places: places,
+          center: const LatLng(.0003, .0003),
+          zoom: 18,
+          size: const Size(800, 600),
+          measure: (_) => const Size(150, 32),
+        );
+        final members = layouts.expand((m) => m.members).toList();
+        expect(members.map((p) => p.id).toSet().length, members.length);
+        expect(members.length, count);
+        for (final place in members) {
+          expect(
+            place.latitude,
+            places
+                .singleWhere((candidate) => candidate.id == place.id)
+                .latitude,
           );
-          final members = layouts.expand((m) => m.members).toList();
-          expect(members.map((p) => p.id).toSet().length, members.length);
-          expect(members.length, lessThanOrEqualTo(count));
-          for (final place in members) {
-            expect(
-              place.latitude,
-              places
-                  .singleWhere((candidate) => candidate.id == place.id)
-                  .latitude,
-            );
-            expect(
-              place.longitude,
-              places
-                  .singleWhere((candidate) => candidate.id == place.id)
-                  .longitude,
-            );
-          }
-          expect(layouts.where((layout) => layout.isCluster), isEmpty);
-          for (var i = 0; i < layouts.length; i++) {
-            for (var j = i + 1; j < layouts.length; j++) {
-              expect(
-                layouts[i].hitBounds.overlaps(layouts[j].hitBounds),
-                isFalse,
-              );
-            }
-          }
-        },
-      );
+          expect(
+            place.longitude,
+            places
+                .singleWhere((candidate) => candidate.id == place.id)
+                .longitude,
+          );
+        }
+        expect(layouts.length, count);
+        expect(layouts.every((layout) => layout.members.length == 1), isTrue);
+        expect(layouts.every((layout) => !layout.hasVisualOffset), isTrue);
+      });
     }
     test('more separate places become visible as zoom increases', () {
       final places = [at(1, const LatLng(0, 0)), at(2, const LatLng(0, .001))];
@@ -498,12 +520,11 @@ void main() {
         measure: (_) => const Size(100, 32),
       );
       expect(atZoom(12).length, 1);
-      // At zoom 16 these 48 px hit targets still overlap; at zoom 17 they do not.
       expect(atZoom(16).length, 1);
       expect(atZoom(17).length, 2);
     });
     test(
-      'identical coordinates retain a selected member and the whole group',
+      'identical coordinates retain separate selected and unselected markers',
       () {
         final places = [
           for (var id = 1; id <= 5; id++) at(id, const LatLng(0, 0)),
@@ -516,10 +537,14 @@ void main() {
           selectedId: places[3].id,
           measure: (_) => const Size(150, 40),
         );
-        expect(layouts.single.members.length, 5);
-        expect(layouts.single.place.id, places[3].id);
-        expect(layouts.single.containsSelection(places[3].id), isTrue);
-        expect(layouts.single.stableKey, 'map-cluster-acessoja:1');
+        expect(layouts.length, 5);
+        expect(layouts.every((layout) => layout.members.length == 1), isTrue);
+        final selected = layouts.singleWhere(
+          (layout) => layout.containsSelection(places[3].id),
+        );
+        expect(selected.place.id, places[3].id);
+        expect(selected.stableKey, 'map-place-acessoja:4');
+        expect(layouts.map((layout) => layout.screenPoint).toSet().length, 5);
         expect(
           places.every((p) => p.latitude == 0 && p.longitude == 0),
           isTrue,
@@ -566,7 +591,7 @@ void main() {
         harness(PlaceReviewsScreen(place: own(1), service: ReviewFailure())),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Sem avaliações no AcessoJá'), findsNothing);
+      expect(find.text('Sem avaliaÃ§Ãµes no AcessoJÃ¡'), findsNothing);
       expect(find.textContaining('private database'), findsNothing);
       expect(find.byKey(const ValueKey('place-reviews-retry')), findsOneWidget);
     },
@@ -574,6 +599,12 @@ void main() {
   testWidgets(
     'native details preserve unknown hours and omit a zero average for an empty review list',
     (tester) async {
+      AppHttp.client = MockClient((request) async {
+        if (request.url.path.contains('modal-avaliacoes')) {
+          return jsonResponse([]);
+        }
+        return jsonResponse({});
+      });
       await tester.pumpWidget(
         harness(PlaceDetailScreen(place: own(1), userName: 'teste')),
       );
@@ -581,14 +612,17 @@ void main() {
       expect(find.text('Aberto'), findsNothing);
       expect(find.text('Fechado'), findsNothing);
       expect(find.text('0,0'), findsNothing);
-      expect(find.text('Sem avaliações no AcessoJá'), findsOneWidget);
+      expect(
+        find.text('Sem avalia\u00e7\u00f5es no AcessoJ\u00e1'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets('cluster keyboard activation announces all members', (
+  testWidgets('coincident markers expose independent accessible actions', (
     tester,
   ) async {
-    var opened = 0;
+    final opened = <String>[];
     final places = [at(1, const LatLng(0, 0)), at(2, const LatLng(0, 0))];
     final semantics = tester.ensureSemantics();
     try {
@@ -603,11 +637,7 @@ void main() {
               children: [
                 AdaptivePlaceLayer(
                   places: places,
-                  onSelect: (_) {},
-                  onCluster: (_, members) {
-                    expect(members.length, 2);
-                    opened++;
-                  },
+                  onSelect: (place) => opened.add(place.id),
                 ),
               ],
             ),
@@ -615,30 +645,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final button = find.byKey(const ValueKey('map-cluster-acessoja:1'));
-      expect(button, findsOneWidget);
-      expect(
-        find.bySemanticsLabel(
-          RegExp('2 locais na mesma coordenada.*Abrir lista'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: button, matching: find.text('2')),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: button,
-          matching: find.byIcon(Icons.layers_outlined),
-        ),
-        findsOneWidget,
-      );
-      tester.widget<TextButton>(button).focusNode!.requestFocus();
+      final first = find.byKey(const ValueKey('map-place-acessoja:1'));
+      final second = find.byKey(const ValueKey('map-place-acessoja:2'));
+      expect(first, findsOneWidget);
+      expect(second, findsOneWidget);
+      expect(find.byIcon(Icons.layers_outlined), findsNothing);
+      tester.widget<TextButton>(second).focusNode!.requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(opened, 1);
+      expect(opened, ['acessoja:2']);
     } finally {
       semantics.dispose();
     }
@@ -671,7 +687,6 @@ void main() {
                 AdaptivePlaceLayer(
                   places: [at(1, const LatLng(0, 0))],
                   onSelect: (_) {},
-                  onCluster: (_, __) {},
                 ),
               ],
             ),
@@ -697,47 +712,168 @@ void main() {
     },
   );
 
+  testWidgets('marker sizes render at all three zoom levels', (tester) async {
+    final controller = MapController();
+    addTearDown(controller.dispose);
+    AppHttp.client = MockClient((_) async => jsonResponse([]));
+    const point = LatLng(0, 0);
+    await tester.pumpWidget(
+      harness(
+        Scaffold(
+          body: FlutterMap(
+            mapController: controller,
+            options: const MapOptions(initialCenter: point, initialZoom: 12),
+            children: [
+              AdaptivePlaceLayer(places: [at(1, point)], onSelect: (_) {}),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final marker = find.byKey(const ValueKey('map-place-acessoja:1'));
+    final symbol = find.byKey(
+      const ValueKey('marker-symbol-map-place-acessoja:1'),
+    );
+    Future<void> expectLevel(
+      double zoom,
+      double diameter,
+      double iconSize,
+    ) async {
+      controller.move(point, zoom);
+      await tester.pump();
+      expect(tester.getSize(marker), const Size(48, 48));
+      expect(tester.getSize(symbol), Size(diameter, diameter));
+      if (iconSize > 0) {
+        final icon = tester.widget<Icon>(
+          find.descendant(of: symbol, matching: find.byType(Icon)),
+        );
+        expect(icon.size, iconSize);
+      } else {
+        expect(
+          find.descendant(of: symbol, matching: find.byType(Icon)),
+          findsNothing,
+        );
+      }
+      final projected = controller.camera.latLngToScreenPoint(point);
+      expect(tester.getCenter(symbol).dx, closeTo(projected.x, .1));
+      expect(tester.getCenter(symbol).dy, closeTo(projected.y, .1));
+    }
+
+    await expectLevel(12, 16, 0);
+    await expectLevel(14, 28, 16);
+    await expectLevel(17, 36, 20);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
-    'a coincident-place stack stays compact with a full touch target',
+    'route camera fit and repeated zoom keep markers on camera anchors',
     (tester) async {
+      final controller = MapController();
+      addTearDown(controller.dispose);
+      var requests = 0;
+      AppHttp.client = MockClient((_) async {
+        requests++;
+        return jsonResponse([]);
+      });
+      const point = LatLng(-16.3267, -48.9528);
       await tester.pumpWidget(
         harness(
           Scaffold(
             body: FlutterMap(
+              mapController: controller,
               options: const MapOptions(
-                initialCenter: LatLng(0, 0),
-                initialZoom: 18,
+                initialCenter: point,
+                initialZoom: 15,
+                initialRotation: 22,
               ),
               children: [
-                AdaptivePlaceLayer(
-                  places: [
-                    for (var id = 1; id <= 500; id++)
-                      at(id, const LatLng(0, 0)),
-                  ],
-                  onSelect: (_) {},
-                  onCluster: (_, __) {},
-                ),
+                AdaptivePlaceLayer(places: [at(1, point)], onSelect: (_) {}),
               ],
             ),
           ),
-          scale: 2,
         ),
       );
       await tester.pumpAndSettle();
-      final marker = find.byKey(const ValueKey('map-cluster-acessoja:1'));
-      expect(tester.getSize(marker).width, greaterThanOrEqualTo(48));
-      expect(tester.getSize(marker).height, greaterThanOrEqualTo(48));
-      expect(find.text('500'), findsNothing);
-      expect(find.byIcon(Icons.layers_outlined), findsOneWidget);
+      final marker = find.byKey(const ValueKey('map-place-acessoja:1'));
+      void expectAtCamera() {
+        final projected = controller.camera.latLngToScreenPoint(point);
+        // flutter_map rounds pixelOrigin to whole pixels before rotating.
+        expect(tester.getCenter(marker).dx, closeTo(projected.x, 1));
+        expect(tester.getCenter(marker).dy, closeTo(projected.y, 1));
+      }
+
+      expectAtCamera();
+      controller.fitCamera(
+        const CameraFit.coordinates(
+          coordinates: [point, LatLng(-16.36, -48.99)],
+          padding: EdgeInsets.all(48),
+          maxZoom: 18,
+        ),
+      );
+      await tester.pump();
+      expectAtCamera();
+      for (final zoom in const [17.0, 13.0, 16.0, 14.0]) {
+        controller.move(
+          LatLng(point.latitude + .0004, point.longitude - .0004),
+          zoom,
+        );
+        await tester.pump();
+        expectAtCamera();
+      }
+      expect(requests, 0);
       expect(tester.takeException(), isNull);
     },
   );
 
+  testWidgets('coincident places each render an individual full-size marker', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      harness(
+        Scaffold(
+          body: FlutterMap(
+            options: const MapOptions(
+              initialCenter: LatLng(0, 0),
+              initialZoom: 18,
+            ),
+            children: [
+              AdaptivePlaceLayer(
+                places: [
+                  for (var id = 1; id <= 500; id++) at(id, const LatLng(0, 0)),
+                ],
+                onSelect: (_) {},
+              ),
+            ],
+          ),
+        ),
+        scale: 2,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('map-place-acessoja:1'));
+    final second = find.byKey(const ValueKey('map-place-acessoja:2'));
+    expect(first, findsOneWidget);
+    expect(second, findsOneWidget);
+    expect(tester.getSize(first).width, greaterThanOrEqualTo(48));
+    expect(tester.getSize(first).height, greaterThanOrEqualTo(48));
+    expect(
+      find.byKey(const ValueKey('map-place-acessoja:500')),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.layers_outlined), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
-    'coincident places open a selector and each member remains selectable',
+    'coincident places remain individually selectable from the results list',
     (tester) async {
-      final second = {...own(2), 'nome': 'Segundo local na mesma coordenada'};
+      final second = {...own(2), 'nome': 'Segundo local no mesmo ponto'};
       AppHttp.client = MockClient((request) async {
+        if (request.url.path == '/api/locais/indice-mapa/') {
+          return mapIndexResponse([own(1), second]);
+        }
         if ((request.url.path == '/api/locais/' ||
             request.url.path == '/api/locais/descoberta/')) {
           return asDiscoveryResponse(request, jsonResponse([own(1), second]));
@@ -757,12 +893,12 @@ void main() {
         return jsonResponse({}, 404);
       });
       await pumpMain(tester);
-      await tester.tap(find.byKey(const ValueKey('map-cluster-acessoja:1')));
+      await tester.tap(find.byKey(const ValueKey('map-results')));
       await tester.pumpAndSettle();
-      expect(find.byType(MapClusterSheet), findsOneWidget);
+      expect(find.byType(MapResultsSheet), findsOneWidget);
       await tapVisible(
         tester,
-        find.byKey(const ValueKey('cluster-member-acessoja:2')),
+        find.byKey(const ValueKey('map-result-acessoja:2')),
       );
       expect(
         tester
@@ -914,7 +1050,7 @@ void main() {
             'nome':
                 'Nome longo do estabelecimento para testar quebra de linhas e leitura',
             'endereco':
-                'Endereço longo, entrada pelo jardim, setor de atendimento e número 123',
+                'EndereÃ§o longo, entrada pelo jardim, setor de atendimento e nÃºmero 123',
             'linked_local': own(7),
           };
           await tester.pumpWidget(
@@ -1057,6 +1193,9 @@ void main() {
         final requests = <http.Request>[];
         AppHttp.client = MockClient((request) async {
           requests.add(request);
+          if (request.url.path == '/api/locais/indice-mapa/') {
+            return mapIndexResponse([osm()]);
+          }
           if ((request.url.path == '/api/locais/' ||
               request.url.path == '/api/locais/descoberta/')) {
             return asDiscoveryResponse(

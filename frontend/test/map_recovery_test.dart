@@ -7,11 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/models/discovery_query.dart';
 import 'package:flutter_application_1/models/map_place.dart';
 import 'package:flutter_application_1/services/app_http.dart';
 import 'package:flutter_application_1/services/discovery_controller.dart';
 import 'package:flutter_application_1/services/places_service.dart';
+import 'package:flutter_application_1/services/map_discovery_cache.dart';
 import 'package:flutter_application_1/screens/geographic_search_screen.dart';
 import 'discovery_cards28_33_test.dart' as fixture;
 import 'map_sprint2_test.dart' as map;
@@ -21,10 +23,30 @@ const areaB = ExternalAreaQuery(LatLng(1, 1), 1500);
 MapPlace external(int id) => MapPlace.external({
   'external_id': 'osm:node:$id',
   'source': 'openstreetmap',
-  'nome': 'Café $id',
+  'nome': 'CafÃ© $id',
   'latitude': 0,
   'longitude': 0,
 });
+
+http.Response mapIndexResponse(List<Map<String, dynamic>> rows) =>
+    http.Response.bytes(
+      utf8.encode(
+        jsonEncode({
+          'schema_version': 1,
+          'catalog_version': 'recovery-fixture-v1',
+          'municipality': 'fixture',
+          'count': rows.length,
+          'complete': true,
+          'coverage': {'coverage_complete': false},
+          'results': [
+            for (final row in rows)
+              {...row, 'canonical_id': 'acessoja:${row['id_local']}'},
+          ],
+        }),
+      ),
+      200,
+      headers: {'content-type': 'application/json', 'etag': '"recovery-v1"'},
+    );
 
 class ControlledExternal extends PlacesService {
   int calls = 0;
@@ -42,8 +64,43 @@ class ControlledExternal extends PlacesService {
 }
 
 void main() {
-  setUp(AppHttp.clearSession);
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    AppHttp.clearSession();
+  });
   tearDown(AppHttp.clearSession);
+
+  test(
+    'map discovery cache expires entries and isolates session revisions',
+    () {
+      var now = DateTime.utc(2026, 11, 25);
+      final cache = MapDiscoveryCache(
+        maxEntries: 1,
+        maxPlaces: 2,
+        maxAge: const Duration(minutes: 5),
+        clock: () => now,
+      );
+      final snapshot = MapDiscoverySnapshot(
+        places: [external(1)],
+        count: 1,
+        version: 'catalog-v1',
+        scope: const {'limited': false},
+        session: 7,
+        storedAt: now,
+      );
+      cache.put('query-a', snapshot);
+      expect(
+        cache.get('query-a', session: 7)?.places.single.externalId,
+        'osm:node:1',
+      );
+      expect(cache.get('query-a', session: 8), isNull);
+      cache.put('query-b', snapshot);
+      expect(cache.get('query-a', session: 7), isNull);
+      expect(cache.get('query-b', session: 7), isNotNull);
+      now = now.add(const Duration(minutes: 6));
+      expect(cache.get('query-b', session: 7), isNull);
+    },
+  );
 
   test(
     'compatible refresh preserves snapshot; error obeys wait; complete empty replaces',
@@ -59,7 +116,7 @@ void main() {
       await data.load(areaA);
       final pending = Completer<ExternalPlacesResult>();
       service.answer = () => pending.future;
-      final refresh = data.load(areaA);
+      final refresh = data.load(areaA, force: true);
       expect(data.loading, isTrue);
       expect(data.places.single.externalId, 'osm:node:1');
       await data.load(
@@ -87,7 +144,7 @@ void main() {
         isEmpty,
       ); // Snapshot max age is independent of provider wait.
       service.answer = () async => const ExternalPlacesResult([], false);
-      await data.load(areaA);
+      await data.load(areaA, force: true);
       expect(data.error, isNull);
       expect(data.usable, isTrue);
       expect(data.places, isEmpty);
@@ -105,7 +162,7 @@ void main() {
         await data.load(areaA);
         service.answer = () async =>
             ExternalPlacesResult(const [], true, complete: complete);
-        await data.load(areaA);
+        await data.load(areaA, force: true);
         expect(data.places, hasLength(1));
         expect(data.error?.code, 'incomplete_response');
       },
@@ -171,7 +228,7 @@ void main() {
   );
 
   test(
-    'session switch clears snapshot, cooldown and a pending private response',
+    'session switch keeps public snapshots and accepts pending public response',
     () async {
       final pending = Completer<ExternalPlacesResult>();
       final service = ControlledExternal()..answer = () => pending.future;
@@ -181,15 +238,32 @@ void main() {
       AppHttp.clearSession();
       pending.complete(ExternalPlacesResult([external(1)], false));
       await future;
-      expect(data.query, isNull);
-      expect(data.places, isEmpty);
+      expect(data.query?.identity, areaA.identity);
+      expect(data.places.single.externalId, 'osm:node:1');
       expect(data.error, isNull);
       expect(data.loading, isFalse);
     },
   );
 
+  test('external area snapshots restore across controller instances', () async {
+    final firstService = ControlledExternal()
+      ..answer = () async => ExternalPlacesResult([external(1)], false);
+    final first = ExternalDiscoveryController(service: firstService);
+    await first.load(areaA);
+    first.dispose();
+
+    final restoredService = ControlledExternal();
+    final restored = ExternalDiscoveryController(service: restoredService);
+    addTearDown(restored.dispose);
+    await restored.restore();
+    expect(restored.places.single.externalId, 'osm:node:1');
+    expect(restored.covers(areaA), isTrue);
+    await restored.load(areaA);
+    expect(restoredService.calls, 0);
+  });
+
   test(
-    'dispose and incompatible query cannot retain previous snapshot',
+    'area changes retain previous external places while the next area loads',
     () async {
       final service = ControlledExternal()
         ..answer = () async => ExternalPlacesResult([external(1)], false);
@@ -198,11 +272,14 @@ void main() {
       final pending = Completer<ExternalPlacesResult>();
       service.answer = () => pending.future;
       final future = data.load(areaB);
-      expect(data.places, isEmpty);
-      data.dispose();
+      expect(data.places.map((place) => place.id), ['osm:node:1']);
       pending.complete(ExternalPlacesResult([external(2)], false));
       await future;
-      expect(data.places, isEmpty);
+      expect(data.places.map((place) => place.id).toSet(), {
+        'osm:node:1',
+        'osm:node:2',
+      });
+      data.dispose();
     },
   );
 
@@ -314,7 +391,7 @@ void main() {
         };
       final data = DiscoveryController(service: service);
       addTearDown(data.dispose);
-      data.reset(DiscoveryQuery(search: 'Café'));
+      data.reset(DiscoveryQuery(search: 'CafÃ©'));
       await Future<void>.delayed(Duration.zero);
       await data.load();
       expect(data.places, hasLength(1));
@@ -322,7 +399,7 @@ void main() {
       await data.load();
       expect(data.places, hasLength(2));
       failFirst = true;
-      data.reset(DiscoveryQuery(search: 'Café'));
+      data.reset(DiscoveryQuery(search: 'CafÃ©'));
       await Future<void>.delayed(Duration.zero);
       expect(data.places, hasLength(2));
       failFirst = false;
@@ -335,7 +412,7 @@ void main() {
   );
 
   testWidgets(
-    '8 internal, 4 missing points, coincident cluster represents 4 identities; movement alone does not query',
+    'public marker index keeps coordinate valid records; camera movement makes no discovery request',
     (tester) async {
       var externalCalls = 0;
       final rows = [
@@ -343,12 +420,21 @@ void main() {
           {
             ...map.internal,
             'id_local': id,
-            'nome': 'Café $id',
+            'nome': 'CafÃ© $id',
             if (id > 4) 'latitude': null,
             if (id > 4) 'longitude': null,
           },
       ];
+      final indexRows = rows
+          .where((row) => row['latitude'] != null && row['longitude'] != null)
+          .cast<Map<String, dynamic>>()
+          .toList();
+      final requests = <http.Request>[];
       AppHttp.client = MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/locais/indice-mapa/') {
+          return mapIndexResponse(indexRows);
+        }
         if ((request.url.path == '/api/locais/' ||
             request.url.path == '/api/locais/descoberta/')) {
           return asDiscoveryResponse(
@@ -366,44 +452,32 @@ void main() {
       // Selo de contagem no topo do mapa (abre a lista ao tocar).
       expect(find.text('4 locais'), findsOneWidget);
       expect(find.text('4'), findsNothing);
-      expect(find.byIcon(Icons.layers_outlined), findsOneWidget);
-      expect(
-        find.byTooltip('4 locais na mesma coordenada. Abrir lista.'),
-        findsOneWidget,
-      ); // Cardinality stays accessible without a numeric marker.
+      for (var id = 1; id <= 4; id++) {
+        expect(find.byKey(ValueKey('map-place-acessoja:$id')), findsOneWidget);
+      }
+      expect(find.byIcon(Icons.layers_outlined), findsNothing);
       // As contagens ficam nos detalhes recolhidos da folha de busca.
       await map.openDiscoveryDetails(tester);
-      expect(find.textContaining('Carregados: 8 / 8'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Café 8'),
-        60,
-        scrollable: find.descendant(
-          of: find.byType(ListView).last,
-          matching: find.byType(Scrollable),
+      expect(find.textContaining('Carregados: 4 / 4'), findsOneWidget);
+      expect(externalCalls, 0);
+      expect(
+        requests.where(
+          (request) => request.url.path == '/api/locais/descoberta/',
         ),
+        isEmpty,
       );
-      expect(find.text('Café 8'), findsOneWidget);
-      expect(externalCalls, 1);
       await tester.pumpWidget(const SizedBox());
     },
   );
 
   testWidgets(
-    'text preserves explicit bbox; removing area preserves text and never calls external source',
+    'local text filtering reuses the public index without discovery or provider traffic',
     (tester) async {
       final requests = <http.Request>[];
       AppHttp.client = MockClient((request) async {
         requests.add(request);
-        if ((request.url.path == '/api/locais/' ||
-            request.url.path == '/api/locais/descoberta/')) {
-          return asDiscoveryResponse(
-            request,
-            map.jsonResponse({
-              'count': 1,
-              'next': null,
-              'results': [map.internal],
-            }),
-          );
+        if (request.url.path == '/api/locais/indice-mapa/') {
+          return mapIndexResponse([map.internal]);
         }
         if (request.url.path == '/api/locais/externos/') {
           return map.jsonResponse({'results': [], 'truncated': false});
@@ -411,15 +485,8 @@ void main() {
         return map.jsonResponse([]);
       });
       await map.pumpMap(tester);
-      final controller = tester
-          .widget<FlutterMap>(find.byType(FlutterMap))
-          .mapController!;
-      controller.move(const LatLng(-16.327, -48.953), 18);
       await tester.drag(find.byType(FlutterMap), const Offset(100, 0));
       await tester.pump(const Duration(milliseconds: 450));
-      await tester.pumpAndSettle();
-      // A área visível é recarregada sozinha depois que o mapa para.
-      await tester.pump(const Duration(milliseconds: 850));
       await tester.pumpAndSettle();
       await map.openSearch(tester);
       await tester.enterText(
@@ -428,47 +495,18 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      http.Request latest() =>
-          requests.lastWhere((r) => r.url.path == '/api/locais/descoberta/');
-      expect(latest().url.queryParameters['search'], 'Biblioteca');
-      expect(latest().url.queryParameters['bbox'], isNotNull);
-      final internalCalls = requests
-          .where((r) => r.url.path == '/api/locais/descoberta/')
-          .length;
-      await tester.enterText(
-        find.byKey(const ValueKey('map-place-search')),
-        'Biblioteca ',
-      );
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.pumpAndSettle();
       expect(
-        requests.where((r) => r.url.path == '/api/locais/descoberta/'),
-        hasLength(internalCalls),
+        requests.where(
+          (request) => request.url.path == '/api/locais/descoberta/',
+        ),
+        isEmpty,
       );
-      final externalCalls = requests
-          .where((r) => r.url.path == '/api/locais/externos/')
-          .length;
-      final remove = find.byKey(const ValueKey('remove-search-area'));
-      await tester.ensureVisible(remove);
-      await tester.tap(remove);
-      await tester.pumpAndSettle();
-      expect(latest().url.queryParameters['search'], 'Biblioteca');
-      expect(latest().url.queryParameters['bbox'], isNull);
       expect(
-        requests.where((r) => r.url.path == '/api/locais/externos/'),
-        hasLength(externalCalls),
+        requests.where(
+          (request) => request.url.path == '/api/locais/externos/',
+        ),
+        isEmpty,
       );
-      // Closing the sheet during the debounce must still complete the parent-owned query.
-      await tester.enterText(
-        find.byKey(const ValueKey('map-place-search')),
-        'Outro',
-      );
-      Navigator.of(
-        tester.element(find.byKey(const ValueKey('map-place-search'))),
-      ).pop();
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.pumpAndSettle();
-      expect(latest().url.queryParameters['search'], 'Outro');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -502,7 +540,7 @@ void main() {
       await fixture.tap(tester, find.text('Pesquisar'));
       expect(calls, 1);
       expect(find.text('0, 0'), findsWidgets);
-      expect(find.text('Endereço / ponto'), findsOneWidget);
+      expect(find.text('Endere\u00e7o / ponto'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

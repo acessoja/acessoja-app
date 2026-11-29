@@ -143,6 +143,29 @@ const personalListColors = <(String, String, Color)>[
   ('green', 'Verde', Colors.green),
 ];
 
+IconData personalMarkerIcon(String? value) {
+  final id = switch (value) {
+    'favorite' => 'heart',
+    'home' => 'house',
+    'restaurant' => 'utensils',
+    'shopping_bag' => 'shopping-bag',
+    'park' => 'trees',
+    'place' => 'map-pin',
+    'local_hospital' => 'hospital',
+    'menu_book' => 'book-open',
+    _ => value,
+  };
+  return personalListIconOptions
+          .where((option) => option.id == id)
+          .firstOrNull
+          ?.icon ??
+      Icons.bookmark;
+}
+
+Color personalMarkerColor(String? value, {required Color fallback}) =>
+    personalListColors.where((option) => option.$1 == value).firstOrNull?.$3 ??
+    fallback;
+
 IconData personalListIcon(String key) {
   final id = _canonicalIconId(key);
   return personalListIconOptions
@@ -283,7 +306,8 @@ class _PersonalListIconPickerState extends State<PersonalListIconPicker> {
                 ),
                 itemBuilder: (context, index) {
                   final option = options[index];
-                  final selected = _canonicalIconId(widget.selectedIcon) == option.id;
+                  final selected =
+                      _canonicalIconId(widget.selectedIcon) == option.id;
                   return Semantics(
                     button: true,
                     selected: selected,

@@ -5,6 +5,17 @@ import 'package:flutter_application_1/models/personal_list.dart';
 import 'package:flutter_application_1/widgets/personal_list_presentation.dart';
 
 void main() {
+  test('map marker uses selected list icon and color with safe fallbacks', () {
+    expect(personalMarkerIcon('restaurant'), Icons.restaurant);
+    expect(personalMarkerIcon('shopping_bag'), Icons.shopping_bag);
+    expect(personalMarkerColor('teal', fallback: Colors.black), Colors.teal);
+    expect(
+      personalMarkerColor('invalid', fallback: Colors.black),
+      Colors.black,
+    );
+    expect(personalMarkerIcon('invalid'), Icons.bookmark);
+  });
+
   Future<void> tapCategory(WidgetTester tester, String id) async {
     final category = find.byKey(ValueKey('personal-list-category-$id'));
     await tester.ensureVisible(category);
