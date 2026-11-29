@@ -11,16 +11,14 @@ from .services.catalog_rules import MUNICIPALITY
 
 @receiver(post_save, sender=Local, dispatch_uid="catalog_canonical_identity")
 def canonical_identity(sender, instance, **kwargs):
+    CatalogScope.objects.filter(pk=MUNICIPALITY).update(revision=F("revision") + 1)
     if not instance.osm_id:
         return
-    changed = CatalogPOI.objects.filter(external_id=instance.osm_id, local__isnull=True).update(
+    CatalogPOI.objects.filter(external_id=instance.osm_id, local__isnull=True).update(
         local=instance, link_method="explicit_osm_id"
     )
-    if changed:
-        CatalogScope.objects.filter(pk=MUNICIPALITY).update(revision=F("revision") + 1)
 
 
 @receiver(pre_delete, sender=Local, dispatch_uid="catalog_canonical_deleted")
 def canonical_deleted(sender, instance, **kwargs):
-    if CatalogPOI.objects.filter(local_id=instance.pk).exists():
-        CatalogScope.objects.filter(pk=MUNICIPALITY).update(revision=F("revision") + 1)
+    CatalogScope.objects.filter(pk=MUNICIPALITY).update(revision=F("revision") + 1)

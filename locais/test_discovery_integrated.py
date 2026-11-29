@@ -21,6 +21,7 @@ from modal_avaliacao.models import ModalAvaliacao
 
 pytestmark = pytest.mark.django_db
 URL = "/api/locais/descoberta/"
+MAP_INDEX_URL = "/api/locais/indice-mapa/"
 R = "rampa_acesso"
 B = "banheiro_acessivel"
 
@@ -93,6 +94,40 @@ def test_only_reported_presence_scores(state):
     assert matching_resources(info, [R], True)[0] == (state == "unknown")
     assert matching_resources(info, [R], mode="priorizar")[0]
     assert matching_resources(info, [])[0]
+
+
+def test_map_projection_is_compact_and_full_projection_remains_compatible():
+    place = local(
+        "Compacto",
+        {R: "presence_reported"},
+        latitude=-16.3,
+        longitude=-48.9,
+        osm_id="node:compact",
+    )
+    local("Compacto B", latitude=-16.31, longitude=-48.91)
+    client = api()
+    compact = client.get(URL, {"projection": "map", "page_size": "1"})
+    full = client.get(URL, {"page_size": "20"})
+    assert compact.status_code == full.status_code == 200
+    assert compact["Cache-Control"] == "private, no-store"
+    marker = compact.data["results"][0]
+    detail = full.data["results"][0]
+    assert marker["canonical_id"] == f"acessoja:{place.pk}"
+    assert marker["id_local"] == place.pk
+    assert marker["latitude"] == -16.3
+    assert marker["accessibility"][R]["state"] == "presence_reported"
+    assert "accessibility_information" not in marker
+    assert "catalog_provenance" not in marker
+    assert "accessibility_information" in detail
+    assert "projection=map" in compact.data["next"]
+    next_page = client.get(compact.data["next"])
+    assert next_page.status_code == 200
+    assert "accessibility_information" not in next_page.data["results"][0]
+    incompatible = client.get(
+        URL,
+        {"page_size": "1", "cursor": compact.data["next"].split("cursor=")[-1]},
+    )
+    assert incompatible.status_code == 400
 
 
 def test_private_priority_global_pages_keeps_zero_and_does_not_persist():
@@ -182,6 +217,39 @@ def test_cursor_bound_to_account_query_and_version():
     response = api(owner).post(URL, {**payload, "cursor": cursor}, format="json")
     assert response.status_code == 409
     assert response.data["code"] == "discovery_changed"
+
+
+def test_public_map_index_is_compact_public_stable_and_etag_validated():
+    first = local("Mesmo ponto A", latitude=-16.3, longitude=-48.9)
+    second = local("Mesmo ponto B", latitude=-16.3, longitude=-48.9)
+    response = api().get(MAP_INDEX_URL)
+
+    assert response.status_code == 200
+    assert response["Cache-Control"] == "public, max-age=0, must-revalidate"
+    assert {"Accept", "Accept-Encoding"} <= set(response["Vary"].split(", "))
+    assert response["ETag"]
+    assert response.data["schema_version"] == 1
+    assert response.data["count"] == 2
+    assert {row["id_local"] for row in response.data["results"]} == {first.pk, second.pk}
+    assert {row["canonical_id"] for row in response.data["results"]} == {
+        f"acessoja:{first.pk}", f"acessoja:{second.pk}"
+    }
+    allowed = {
+        "canonical_id", "id_local", "catalog_id", "external_id", "internal_id", "source", "storage",
+        "nome", "name_is_fallback", "endereco", "categoria", "subcategoria", "categoria_label",
+        "latitude", "longitude", "osm_id", "origins", "quantidade_avaliacoes", "media_estrelas",
+        "opening_status", "accessibility", "accessibility_classification", "linked_local",
+    }
+    assert all(set(row) <= allowed for row in response.data["results"])
+    etag = response["ETag"]
+    assert api().get(MAP_INDEX_URL, HTTP_IF_NONE_MATCH=etag).status_code == 304
+
+    first.nome = "Nome público atualizado"
+    first.save(update_fields=["nome"])
+    changed = api().get(MAP_INDEX_URL, HTTP_IF_NONE_MATCH=etag)
+    assert changed.status_code == 200
+    assert changed["ETag"] != etag
+    assert any(row["nome"] == first.nome for row in changed.data["results"])
 
 
 def test_public_pages_version_and_private_headers():
