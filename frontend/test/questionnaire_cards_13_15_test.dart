@@ -233,6 +233,22 @@ void main() {
     },
   );
   test(
+    'accessibility endpoint rejects a list envelope as a controlled error',
+    () async {
+      AppHttp.client = MockClient((_) async => response([]));
+      await expectLater(
+        const ContributionService().accessibilityResults(7),
+        throwsA(
+          isA<ContributionException>().having(
+            (error) => error.status,
+            'status',
+            502,
+          ),
+        ),
+      );
+    },
+  );
+  test(
     'all review pages are read and repeated rows do not inflate people',
     () async {
       var calls = 0;

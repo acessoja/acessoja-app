@@ -131,6 +131,9 @@ void mockApi({
 }) {
   AppHttp.client = MockClient((request) async {
     requests.add(request);
+    if (request.url.path.contains('modal-avaliacoes/recursos/')) {
+      return emptyAccessibilityResultsResponse();
+    }
     if (request.url.path == '/api/locais/externos/categorias/') {
       return jsonResponse(categories);
     }

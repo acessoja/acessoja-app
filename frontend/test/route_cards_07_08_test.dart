@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -790,6 +791,7 @@ void main() {
     final requests = <http.Request>[];
     Future<http.Response> Function(http.Request)? routeResponse;
     setUp(() {
+      SharedPreferences.setMockInitialValues({});
       requests.clear();
       routeResponse = null;
       AppHttp.client = MockClient((request) async {
@@ -823,6 +825,9 @@ void main() {
         }
         if (request.url.path.contains('perfil')) {
           return response({'nome': 'teste'});
+        }
+        if (request.url.path.endsWith('/recursos/')) {
+          return emptyAccessibilityResultsResponse();
         }
         return response([]);
       });
@@ -960,6 +965,9 @@ void main() {
       await tapVisible(tester, find.byKey(const ValueKey('start-navigation')));
       expect(controller.phase, NavigationPhase.running);
       await tapVisible(tester, find.byKey(const ValueKey('route-end')));
+      expect(controller.phase, NavigationPhase.choosingOrigin);
+      expect(controller.destination, const LatLng(-16.327, -48.9531));
+      expect(controller.origin, isNotNull);
       expect(controller.route, isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });

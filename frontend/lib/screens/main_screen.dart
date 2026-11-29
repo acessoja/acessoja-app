@@ -515,8 +515,8 @@ class _MainScreenState extends SafeState<MainScreen>
     if (!opened) {
       _showErrorSnackBar(
         context.routeText(
-          'NÃƒÂ£o foi possÃƒÂ­vel abrir o aplicativo externo. Continue no AcessoJÃƒÂ¡ ou tente novamente.',
-          'Unable to open the external app. Continue in AcessoJÃƒÂ¡ or try again.',
+          'N\u00e3o foi poss\u00edvel abrir o aplicativo externo. Continue no AcessoJ\u00e1 ou tente novamente.',
+          'Unable to open the external app. Continue in AcessoJ\u00e1 or try again.',
         ),
       );
     }
@@ -612,7 +612,7 @@ class _MainScreenState extends SafeState<MainScreen>
     if (!AppHttp.authenticated) {
       setState(
         () => _preferencesMessage = context.accessibilityText(
-          'Entre para usar preferÃƒÂªncias. A busca e os filtros manuais continuam disponÃƒÂ­veis.',
+          'Entre para usar prefer\u00eancias. A busca e os filtros manuais continuam dispon\u00edveis.',
           'Sign in to use preferences. Search and manual filters remain available.',
         ),
       );
@@ -637,7 +637,7 @@ class _MainScreenState extends SafeState<MainScreen>
       if (revision != _filterRevision) {
         setState(
           () => _preferencesMessage = context.accessibilityText(
-            'Os filtros mudaram durante a consulta. Use a aÃƒÂ§ÃƒÂ£o novamente para aplicar as preferÃƒÂªncias.',
+            'Os filtros mudaram durante a consulta. Use a a\u00e7\u00e3o novamente para aplicar as prefer\u00eancias.',
             'Filters changed during the request. Use the action again to apply preferences.',
           ),
         );
@@ -650,7 +650,7 @@ class _MainScreenState extends SafeState<MainScreen>
       if (preferences.resources.isEmpty) {
         setState(
           () => _preferencesMessage = context.accessibilityText(
-            'Sem preferÃƒÂªncias cadastradas. VocÃƒÂª pode configurÃƒÂ¡-las; os filtros atuais foram preservados.',
+            'Sem prefer\u00eancias cadastradas. Voc\u00ea pode configur\u00e1-las; os filtros atuais foram preservados.',
             'No saved preferences. You can configure them; current filters were preserved.',
           ),
         );
@@ -849,7 +849,7 @@ class _MainScreenState extends SafeState<MainScreen>
     final models =
         (_regionalScope
                 ? mergeMapPlaces([], _externalLocals)
-                : _unifiedLoaded
+                : _unifiedLoaded && !_localsLoadFailed
                 ? _internalLocals
                 : mergeMapPlaces(_internalLocals, external.values.toList()))
             .where(
@@ -1397,6 +1397,7 @@ class _MainScreenState extends SafeState<MainScreen>
     final area = _mapController.camera.visibleBounds;
     _internalBounds = [area.south, area.west, area.north, area.east];
     unawaited(_fetchEstablishments());
+    unawaited(_fetchExternalPlaces(_mapController.camera.center));
   }
 
   Future<void> _refreshPublicMapIndex() => _loadPublicMapIndex();
@@ -1705,6 +1706,7 @@ class _MainScreenState extends SafeState<MainScreen>
     if (alreadyCovered ||
         (sameRegion(previousBounds, requestedBounds) && sameCriteria)) {
       setState(() => _areaMoved = false);
+      if (radius <= 3000) await _fetchExternalPlaces(camera.center);
       return;
     }
     _internalBounds = requestedBounds;
@@ -2745,12 +2747,12 @@ class _MainScreenState extends SafeState<MainScreen>
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(
-          context.routeText('Encerrar navegaÃƒÂ§ÃƒÂ£o?', 'End navigation?'),
+          context.routeText('Encerrar navega\u00e7\u00e3o?', 'End navigation?'),
         ),
         content: SingleChildScrollView(
           child: Text(
             context.routeText(
-              'VocÃƒÂª pode continuar com este percurso ou encerrÃƒÂ¡-lo e voltar.',
+              'Voc\u00ea pode continuar com este percurso ou encerr\u00e1-lo e voltar.',
               'You can continue this route or end it and return.',
             ),
           ),
@@ -2814,7 +2816,7 @@ class _MainScreenState extends SafeState<MainScreen>
         _preview.close();
         _showErrorSnackBar(
           context.routeText(
-            'Local indisponÃƒÂ­vel. Volte ÃƒÂ  busca para atualizar os resultados.',
+            'Local indispon\u00edvel. Volte \u00e0 busca para atualizar os resultados.',
             'Place unavailable. Return to search to update results.',
           ),
         );
@@ -3579,8 +3581,13 @@ class _MainScreenState extends SafeState<MainScreen>
                                                   () => _areaMoved = true,
                                                 );
                                               }
-                                              // Keep the explicit search action
-                                              // in sync at gesture end only.
+                                              if (!_mapIndexReady) {
+                                                unawaited(
+                                                  _searchVisibleArea(
+                                                    announce: false,
+                                                  ),
+                                                );
+                                              }
                                             }
                                             _pendingViewportGesture = false;
                                           },
@@ -3613,6 +3620,12 @@ class _MainScreenState extends SafeState<MainScreen>
                                             ),
                                             if (_preview.visible &&
                                                 _preview.place != null &&
+                                                _filterState.matches(
+                                                  _preview.place!,
+                                                ) &&
+                                                _preview.place!.matches(
+                                                  _searchText,
+                                                ) &&
                                                 !_matchingLocals.any(
                                                   (p) =>
                                                       (p['source'] ==
@@ -4371,8 +4384,8 @@ class _MainScreenState extends SafeState<MainScreen>
       if (_isLoadingExternal)
         Text(
           context.mapText(
-            'Buscando locais externosÃ¢â‚¬Â¦',
-            'Loading external placesÃ¢â‚¬Â¦',
+            'Buscando locais externos\u2026',
+            'Loading external places\u2026',
           ),
         ),
       if (_localsLoadFailed)
@@ -4380,8 +4393,8 @@ class _MainScreenState extends SafeState<MainScreen>
           liveRegion: true,
           child: Text(
             context.mapText(
-              'NÃƒÂ£o foi possÃƒÂ­vel atualizar os locais do AcessoJÃƒÂ¡. Abra a pesquisa para tentar novamente.',
-              'Could not refresh AcessoJÃƒÂ¡ places. Open search to retry.',
+              'N\u00e3o foi poss\u00edvel atualizar os locais do AcessoJ\u00e1. Abra a pesquisa para tentar novamente.',
+              'Could not refresh AcessoJ\u00e1 places. Open search to retry.',
             ),
           ),
         ),
@@ -4436,7 +4449,7 @@ class _MainScreenState extends SafeState<MainScreen>
           (_externalDiscovery.stale || _externalError != null))
         Text(
           context.mapText(
-                'Mostrando dados externos anteriores; ÃƒÂºltima obtenÃƒÂ§ÃƒÂ£o: ',
+                'Mostrando dados externos anteriores; \u00faltima obten\u00e7\u00e3o: ',
                 'Showing earlier external data; last fetched: ',
               ) +
               _externalObtainedTime,

@@ -446,7 +446,7 @@ void main() {
     },
   );
   test(
-    'CT-35 CT-41 CT-42 CT-44 CT-47 geometry retains distinct IDs and marks covered targets',
+    'CT-35 CT-41 CT-42 CT-44 CT-47 geometry retains distinct IDs and offsets coincident targets',
     () {
       final places = [
         MapPlace.internal({
@@ -475,14 +475,20 @@ void main() {
         measure: (_) => const Size(100, 18),
         reserved: [const Rect.fromLTWH(200, 100, 200, 200)],
       );
-      expect(rows.single.members.map((p) => p.id).toSet(), {
+      final members = rows.expand((row) => row.members).toList();
+      expect(members.map((place) => place.id).toSet(), {
         'acessoja:42',
         '42',
         'osm:node:other',
       });
-      expect(rows.single.occluded, isTrue);
-      expect(rows.single.label, isNull);
-      expect(rows.single.containsSelection('acessoja:42'), isTrue);
+      expect(members, hasLength(3));
+      expect(rows.every((row) => row.members.length == 1), isTrue);
+      expect(rows.where((row) => row.hasVisualOffset), hasLength(2));
+      expect(
+        rows.singleWhere((row) => row.place.id == 'acessoja:42')
+            .containsSelection('acessoja:42'),
+        isTrue,
+      );
     },
   );
   testWidgets(

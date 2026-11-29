@@ -207,7 +207,10 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     AppHttp.clearSession();
-    AppHttp.client = MockClient((_) async => jsonResponse([]));
+    AppHttp.client = MockClient((request) async =>
+        request.url.path.contains('modal-avaliacoes/recursos/')
+            ? emptyAccessibilityResultsResponse()
+            : jsonResponse([]));
   });
   tearDown(() => AppHttp.client.close());
 

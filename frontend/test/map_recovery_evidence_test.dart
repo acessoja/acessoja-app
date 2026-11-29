@@ -52,6 +52,9 @@ void main() {
           },
       ];
       AppHttp.client = MockClient((request) async {
+        if (request.url.path.contains('modal-avaliacoes/recursos/')) {
+          return emptyAccessibilityResultsResponse();
+        }
         if ((request.url.path == '/api/locais/' ||
             request.url.path == '/api/locais/descoberta/')) {
           return asDiscoveryResponse(
