@@ -21,6 +21,10 @@ def schedule_public_map_revision_bump():
     transaction.on_commit(bump_public_map_revision)
 
 
+def schedule_public_map_revision_bump_for_source(sender, **kwargs):
+    schedule_public_map_revision_bump()
+
+
 @receiver(post_save, sender=ModalAvaliacao)
 def capture_review_write(sender, instance, raw=False, **kwargs):
     if not raw:
@@ -49,12 +53,14 @@ def public_review_visibility_changed(sender, instance, update_fields=None, **kwa
 
 for _model in (ResourceEvidence, EvidenceOperation, EvidenceRevision, EvidenceConfirmation, ContentReport):
     post_save.connect(
-        lambda sender, instance, **kwargs: schedule_public_map_revision_bump(),
+        schedule_public_map_revision_bump_for_source,
         sender=_model,
         dispatch_uid=f"public_map_revision_save_{_model.__name__}",
+        weak=False,
     )
     post_delete.connect(
-        lambda sender, instance, **kwargs: schedule_public_map_revision_bump(),
+        schedule_public_map_revision_bump_for_source,
         sender=_model,
         dispatch_uid=f"public_map_revision_delete_{_model.__name__}",
+        weak=False,
     )
