@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/testing.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_application_1/screens/review_editor_screen.dart';
@@ -94,12 +95,13 @@ void apiFixture({List<http.Request>? requests}) {
 Future<void> chooseFromResults(WidgetTester tester, int id) async {
   await tester.tap(find.byKey(const ValueKey('map-results')));
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(ValueKey('cluster-member-acessoja:$id')));
+  await tester.tap(find.byKey(ValueKey('map-result-acessoja:$id')));
   await tester.pumpAndSettle();
 }
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     AppHttp.clearSession();
     apiFixture();
   });

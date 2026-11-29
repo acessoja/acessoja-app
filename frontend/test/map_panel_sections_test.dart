@@ -328,7 +328,6 @@ void main() {
                         places: [p],
                         selectedId: p.id,
                         onSelect: (_) {},
-                        onCluster: (_, __) {},
                       ),
                     ],
                   ),

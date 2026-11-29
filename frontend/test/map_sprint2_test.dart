@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -189,6 +190,8 @@ Future<void> pumpMap(WidgetTester tester, {LocationService? location}) async {
   await tester.pumpAndSettle();
   await tester.pump(const Duration(seconds: 5));
   await tester.pumpAndSettle();
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.pumpAndSettle();
   if (location != null) {
     await tester.tap(find.byKey(const ValueKey('map-location-refresh')));
     await tester.pumpAndSettle();
@@ -230,6 +233,7 @@ Finder searchResult(String name) => find.descendant(
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     requests = [];
   });
   tearDown(() => AppHttp.client.close());

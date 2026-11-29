@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:flutter_application_1/config.dart';
@@ -62,7 +63,10 @@ class FakeCatalog extends PlacesService {
 }
 
 void main() {
-  setUp(AppHttp.clearSession);
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    AppHttp.clearSession();
+  });
   tearDown(AppHttp.clearSession);
   testWidgets(
     'open catalog detail refreshes canonical presentation after confirmation',
@@ -350,7 +354,7 @@ void main() {
     expect(data.places, isEmpty);
     await Future<void>.delayed(Duration.zero);
   });
-  test('1000 loaded budget preserves every cluster member', () async {
+  test('1000 loaded catalog places remain individually represented', () async {
     var calls = 0;
     final service = FakeCatalog();
     service.answer = (_, __, ___) async {
@@ -369,17 +373,25 @@ void main() {
     expect(data.atLimit, isTrue);
     await data.load();
     expect(calls, 1);
-    final groups = layoutPlaceMarkers(
+    expect(data.places, hasLength(1000));
+    final overview = layoutPlaceMarkers(
       places: data.places,
       center: const LatLng(-16.3267, -48.9528),
       zoom: 12,
       size: const Size(390, 600),
       measure: (_) => const Size(80, 24),
     );
-    expect(
-      groups.expand((g) => g.members).map((p) => p.id).toSet(),
-      hasLength(1000),
+    expect(overview, isNotEmpty);
+    expect(overview.length, lessThan(1000));
+    expect(overview.every((marker) => marker.members.length == 1), isTrue);
+    final detail = layoutPlaceMarkers(
+      places: data.places,
+      center: const LatLng(-16.3267, -48.9528),
+      zoom: 17,
+      size: const Size(390, 600),
+      measure: (_) => const Size(80, 24),
     );
+    expect(detail.map((marker) => marker.place.id).toSet(), hasLength(1000));
   });
   test('linked Local presentation wins over source coordinates and name', () {
     final place = MapPlace.external({

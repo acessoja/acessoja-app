@@ -63,8 +63,8 @@ class CatalogStatus extends StatelessWidget {
           if (controller.atLimit)
             Text(
               context.mapText(
-                'Limite de 1.000 carregados. Aproxime ou refine a busca; os membros dos grupos continuam na lista.',
-                '1,000 loaded limit. Zoom in or refine search; cluster members remain in the list.',
+                'Limite de 1.000 carregados. Aproxime ou refine a busca para continuar.',
+                '1,000 loaded. Zoom in or refine the search to continue.',
               ),
             ),
           if (controller.next != null || controller.error != null)

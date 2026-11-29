@@ -1,8 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
 
 import '../app_theme.dart';
 import '../l10n/map_strings.dart';
@@ -10,14 +10,15 @@ import '../models/map_place.dart';
 import '../models/map_marker_layout.dart';
 import '../models/place_category.dart';
 import '../models/personal_list.dart';
+import 'personal_list_presentation.dart';
 import '../services/app_http.dart';
+import '../services/card127_performance_probe.dart';
 import '../services/personal_lists_service.dart';
 
 class AdaptivePlaceLayer extends StatefulWidget {
   final List<MapPlace> places;
   final String? selectedId;
   final ValueChanged<MapPlace> onSelect;
-  final void Function(LatLng center, List<MapPlace> members) onCluster;
   final EdgeInsets reservedInsets;
   final List<Rect> reservedRects;
   final ValueChanged<FocusNode>? onReturnFocusTarget;
@@ -26,7 +27,6 @@ class AdaptivePlaceLayer extends StatefulWidget {
     required this.places,
     this.selectedId,
     required this.onSelect,
-    required this.onCluster,
     this.reservedInsets = EdgeInsets.zero,
     this.reservedRects = const [],
     this.onReturnFocusTarget,
@@ -37,20 +37,37 @@ class AdaptivePlaceLayer extends StatefulWidget {
 
 class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
   final _focusNodes = <String, FocusNode>{};
+  late MapPlaceViewportIndex _viewportIndex;
+  Timer? _personalLoadTimer;
+  List<MapPlace> _pendingPersonalPlaces = const [];
   int _listLoadGeneration = 0;
   int _layerLoadGeneration = 0;
   @override
   void initState() {
     super.initState();
+    _viewportIndex = MapPlaceViewportIndex(widget.places);
     personalListsRevision.addListener(_personalChanged);
     _loadPersonalLists();
+  }
+
+  @override
+  void didUpdateWidget(covariant AdaptivePlaceLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.places, widget.places)) {
+      _viewportIndex = MapPlaceViewportIndex(widget.places);
+    }
   }
 
   void _personalChanged() {
     if (mounted) {
       _listLoadGeneration++;
       _layerLoadGeneration++;
-      _personal = {};
+      final session = AppHttp.sessionRevision.value;
+      if (_knownPersonalSession != null && _knownPersonalSession != session) {
+        _personal = {};
+      }
+      _knownPersonalSession = session;
+      _personalAttemptedIds.clear();
       _personalKey = '';
       if (!AppHttp.authenticated) {
         _lists = const [];
@@ -81,6 +98,7 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
   @override
   void dispose() {
     personalListsRevision.removeListener(_personalChanged);
+    _personalLoadTimer?.cancel();
     for (final node in _focusNodes.values) {
       node.dispose();
     }
@@ -92,53 +110,57 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
     if (focus != null) {
       widget.onReturnFocusTarget?.call(focus);
     }
-    if (item.isCluster) {
-      widget.onCluster(item.point, item.members);
-    } else {
-      widget.onSelect(item.place);
-    }
+    widget.onSelect(item.place);
   }
 
   final _measurements =
       <(String, TextStyle, TextScaler, TextDirection), Size>{};
   final _personalService = const PersonalListsService();
   Map<int, PersonalMarker> _personal = {};
+  final _personalAttemptedIds = <int>{};
   List<PersonalList> _lists = const [];
   int? _personalListId;
   bool _personalVisible = true, _onlyPersonal = false;
   String _personalKey = '';
+  int? _knownPersonalSession;
 
   Future<void> _loadPersonalLayer(List<MapPlace> places) async {
     if (!_personalVisible) {
-      if (_personal.isNotEmpty) {
-        _layerLoadGeneration++;
-        setState(() => _personal = {});
-      }
       return;
     }
     if (!AppHttp.authenticated) {
       if (_personal.isNotEmpty || _personalKey.isNotEmpty) {
         _personal = {};
+        _personalAttemptedIds.clear();
         _personalKey = '';
         if (mounted) setState(() {});
       }
       return;
     }
-    final ids = places
-        .where((place) => !place.isExternal && place.internalId != null)
-        .map((place) => place.internalId!)
-        .toSet()
-        .toList();
+    final ids =
+        places
+            .where((place) => !place.isExternal && place.internalId != null)
+            .map((place) => place.internalId!)
+            .toSet()
+            .toList()
+          ..sort();
     final session = AppHttp.sessionRevision.value;
-    final key =
-        '$session:${personalListsRevision.value}:$_personalListId:${ids.join(',')}';
-    if (key == _personalKey) return;
-    _personalKey = key;
-    final generation = ++_layerLoadGeneration;
+    final key = '$session:${personalListsRevision.value}:$_personalListId';
+    if (key != _personalKey) {
+      _personalKey = key;
+      _personalAttemptedIds.clear();
+    }
+    final missing = ids
+        .where((id) => !_personalAttemptedIds.contains(id))
+        .toList(growable: false);
+    if (missing.isEmpty) return;
+    _personalAttemptedIds.addAll(missing);
+    final generation = _layerLoadGeneration;
+    final requestClock = Stopwatch()..start();
     try {
       final value = <int, PersonalMarker>{};
-      for (var offset = 0; offset < ids.length; offset += 100) {
-        final batch = ids.skip(offset).take(100);
+      for (var offset = 0; offset < missing.length; offset += 100) {
+        final batch = missing.skip(offset).take(100);
         value.addAll(
           await _personalService.markerLayer(
             batch,
@@ -151,15 +173,44 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
           generation == _layerLoadGeneration &&
           key == _personalKey &&
           session == AppHttp.sessionRevision.value) {
-        setState(() => _personal = value);
+        setState(() {
+          for (final id in missing) {
+            _personal.remove(id);
+          }
+          _personal.addAll(value);
+        });
+        Card127PerformanceProbe.duration(
+          'personal_marker_layer',
+          requestClock,
+          fields: {
+            'requested_id_count': missing.length,
+            'resolved_id_count': value.length,
+            'batch_count': (missing.length / 100).ceil(),
+          },
+        );
       }
     } catch (_) {
-      if (mounted &&
-          generation == _layerLoadGeneration &&
-          key == _personalKey) {
-        setState(() => _personal = {});
-      }
+      // Keep the last known private indicators; a later revision retries.
+      Card127PerformanceProbe.duration(
+        'personal_marker_layer',
+        requestClock,
+        fields: {'requested_id_count': missing.length, 'outcome': 'failed'},
+      );
     }
+  }
+
+  void _schedulePersonalLayer(List<MapPlace> places) {
+    if (!_personalVisible) {
+      _personalLoadTimer?.cancel();
+      _personalLoadTimer = null;
+      return;
+    }
+    _pendingPersonalPlaces = places;
+    _personalLoadTimer?.cancel();
+    _personalLoadTimer = Timer(const Duration(milliseconds: 180), () {
+      _personalLoadTimer = null;
+      unawaited(_loadPersonalLayer(_pendingPersonalPlaces));
+    });
   }
 
   Size _measure(String text, TextStyle style, BuildContext context) {
@@ -187,20 +238,25 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
   @override
   Widget build(BuildContext context) {
     // The inherited camera updates this layer immediately during map gestures.
+    final layoutClock = Stopwatch()..start();
     final camera = MapCamera.of(context);
     final colors = AppColors.of(context);
-    _loadPersonalLayer(widget.places);
+    final visiblePlaces = _viewportIndex.query(
+      camera.visibleBounds,
+      zoom: camera.zoom,
+    );
     final places = _onlyPersonal
-        ? widget.places
+        ? visiblePlaces
               .where((place) => _personal.containsKey(place.internalId))
               .toList()
-        : widget.places;
+        : visiblePlaces;
+    _schedulePersonalLayer(visiblePlaces);
     final style = TextStyle(
       fontSize: 12,
       fontWeight: FontWeight.w700,
       color: colors.text,
     );
-    return LayoutBuilder(
+    final layouts = LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
         final insets = widget.reservedInsets;
@@ -211,9 +267,15 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
           zoom: camera.zoom,
           size: size,
           selectedId: widget.selectedId,
+          personallySavedIds: _personalVisible
+              ? places
+                    .where((place) => _personal.containsKey(place.internalId))
+                    .map((place) => place.id)
+                    .toSet()
+              : const <String>{},
           projectScreen: (point) {
-            final screen = camera.latLngToScreenPoint(point);
-            return Offset(screen.x, screen.y);
+            final projected = camera.latLngToScreenPoint(point);
+            return Offset(projected.x, projected.y);
           },
           reserved: [
             ...widget.reservedRects,
@@ -241,8 +303,34 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
             context,
           ),
         );
-        return Stack(
+        Card127PerformanceProbe.duration(
+          'map_marker_layout',
+          layoutClock,
+          fields: {
+            'catalog_count': _viewportIndex.places.length,
+            'viewport_candidate_count': visiblePlaces.length,
+            'visual_candidate_count': places.length,
+            'rendered_marker_count': layouts.length,
+            'zoom': camera.zoom,
+          },
+        );
+        final markers = Stack(
           children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _MarkerAnchorPainter(
+                    layouts
+                        .where((item) => item.hasVisualOffset)
+                        .map(
+                          (item) => (item.anchorScreenPoint, item.screenPoint),
+                        )
+                        .toList(growable: false),
+                    colors.border,
+                  ),
+                ),
+              ),
+            ),
             Positioned(
               top: controlOffset.dy,
               left: controlOffset.dx,
@@ -251,8 +339,14 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
             for (final item in layouts.where((item) => !item.occluded))
               Positioned(
                 key: ValueKey('symbol-${item.stableKey}'),
-                left: item.hitBounds.left,
-                top: item.hitBounds.top,
+                left:
+                    item.anchorScreenPoint.dx +
+                    item.visualOffset.dx -
+                    item.markerSize.width / 2,
+                top:
+                    item.anchorScreenPoint.dy +
+                    item.visualOffset.dy -
+                    item.markerSize.height / 2,
                 width: item.markerSize.width,
                 height: item.markerSize.height,
                 child: _button(context, item),
@@ -261,7 +355,9 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
               if (item.label != null)
                 Positioned.fromRect(
                   key: ValueKey('label-${item.stableKey}'),
-                  rect: item.label!,
+                  rect: item.label!.shift(
+                    item.anchorScreenPoint - item.screenPoint,
+                  ),
                   child: ExcludeSemantics(
                     child: ExcludeFocus(
                       child: Tooltip(
@@ -292,8 +388,12 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
                 ),
           ],
         );
+        // Coordinates come from this inherited camera for every camera tick;
+        // never cache the resulting screen positions across builds.
+        return markers;
       },
     );
+    return layouts;
   }
 
   Offset _personalControlOffset(Size size, EdgeInsets insets) {
@@ -332,11 +432,6 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
         if (value == 'visibility') {
           setState(() {
             _personalVisible = !_personalVisible;
-            _personalKey = '';
-            if (!_personalVisible) {
-              _layerLoadGeneration++;
-              _personal = {};
-            }
           });
         }
         if (value == 'only') setState(() => _onlyPersonal = !_onlyPersonal);
@@ -410,30 +505,33 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
   Widget _button(BuildContext context, PlaceMarkerLayout item) {
     final colors = AppColors.of(context);
     final selected = item.containsSelection(widget.selectedId);
-    final personal = item.isCluster ? null : _personal[item.place.internalId];
-    final recognized = !item.isCluster && item.place.hasCommunityRecognition;
-    final highlight = !item.isCluster && item.place.hasCommunityHighlight;
+    final personal = _personalVisible ? _personal[item.place.internalId] : null;
+    final recognized = item.place.hasCommunityRecognition;
+    final highlight = item.place.hasCommunityHighlight;
     final visual = categoryVisual(item.place.category);
+    final personalIcon = personalMarkerIcon(personal?.icon);
+    final personalColor = personalMarkerColor(
+      personal?.color,
+      fallback: colors.primary,
+    );
+    final visualSpec = item.visualSpec;
+    final overview = visualSpec.level == MapMarkerVisualLevel.overview;
+    final diameter = visualSpec.diameter;
     final visitLabel = personal?.status == PersonalVisitStatus.want
         ? 'Quero visitar'
         : personal?.status == PersonalVisitStatus.visited
         ? 'Já visitei'
         : null;
-    final label = item.isCluster
-        ? context.mapText(
-                '${item.members.length} locais na mesma coordenada. Abrir lista.',
-                '${item.members.length} places at the same coordinate. Open list.',
-              ) +
-              (selected
-                  ? ' ${context.mapText('Inclui o local selecionado', 'Includes selected place')}: ${context.placeName(item.place)}.'
-                  : '')
-        : '${context.placeName(item.place)}. ${context.placeCategory(item.place)}. ${item.place.sourceLabel}. '
-              '${recognized ? context.mapText('Reconhecimento comunitário de acessibilidade. ', 'Community accessibility recognition. ') : ''}'
-              '${highlight ? context.mapText('Destaque superior da comunidade. ', 'Community highlight. ') : ''}'
-              '${personal?.lists.isNotEmpty == true ? 'Listas: ${personal!.lists.join(', ')}. ' : ''}'
-              '${visitLabel == null ? '' : '$visitLabel. '}'
-              '${selected ? context.mapText('Selecionado. O realce azul não altera a classificação de acessibilidade. ', 'Selected. The blue highlight does not change the accessibility classification. ') : ''}'
-              '${context.mapText('Abrir local', 'Open place')}';
+    final hasPersonalState =
+        personal?.lists.isNotEmpty == true || visitLabel != null;
+    final label =
+        '${context.placeName(item.place)}. ${context.placeCategory(item.place)}. ${item.place.sourceLabel}. '
+        '${recognized ? context.mapText('Reconhecimento comunitário de acessibilidade. ', 'Community accessibility recognition. ') : ''}'
+        '${highlight ? context.mapText('Destaque superior da comunidade. ', 'Community highlight. ') : ''}'
+        '${personal?.lists.isNotEmpty == true ? 'Listas: ${personal!.lists.join(', ')}. ' : ''}'
+        '${visitLabel == null ? '' : '$visitLabel. '}'
+        '${selected ? context.mapText('Selecionado. O realce azul não altera a classificação de acessibilidade. ', 'Selected. The blue highlight does not change the accessibility classification. ') : ''}'
+        '${context.mapText('Abrir local', 'Open place')}';
     return MergeSemantics(
       child: Semantics(
         label: label,
@@ -462,10 +560,10 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
                   alignment: Alignment.center,
                   clipBehavior: Clip.none,
                   children: [
-                    if (highlight)
+                    if (!overview && highlight)
                       Container(
-                        width: 40,
-                        height: 40,
+                        width: diameter + 8,
+                        height: diameter + 8,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
@@ -474,10 +572,10 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
                           ),
                         ),
                       ),
-                    if (selected)
+                    if (!overview && selected)
                       Container(
-                        width: 48,
-                        height: 48,
+                        width: diameter + 8,
+                        height: diameter + 8,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: colors.primarySoft.withValues(alpha: .45),
@@ -490,43 +588,74 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
                           ],
                         ),
                       ),
-                    if (!selected && !highlight)
+                    if (overview)
                       Container(
-                        width: 36,
-                        height: 36,
+                        key: ValueKey('marker-symbol-${item.stableKey}'),
+                        width: diameter,
+                        height: diameter,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: colors.surface,
-                          border: Border.all(color: visual.color, width: 1.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: colors.shadow.withValues(alpha: .35),
-                              blurRadius: 3,
-                              offset: const Offset(0, 1),
-                            ),
-                          ],
+                          color: selected
+                              ? colors.primary
+                              : hasPersonalState
+                              ? personalColor
+                              : visual.color,
+                          border: Border.all(color: colors.surface, width: .75),
                         ),
                       ),
-                    Container(
-                      width: selected ? 32 : 28,
-                      height: selected ? 32 : 28,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: selected ? colors.primary : colors.surface,
-                        border: highlight
-                            ? Border.all(
-                                color: const Color(0xFFD4A017),
-                                width: 1.5,
-                              )
-                            : null,
+                    if (!overview &&
+                        visualSpec.level == MapMarkerVisualLevel.intermediate)
+                      Container(
+                        key: ValueKey('marker-symbol-${item.stableKey}'),
+                        width: diameter,
+                        height: diameter,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: selected ? colors.primary : colors.surface,
+                          border: Border.all(
+                            color: highlight
+                                ? const Color(0xFFD4A017)
+                                : visual.color,
+                            width: highlight ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Icon(
+                          visual.icon,
+                          color: selected ? colors.onPrimary : visual.color,
+                          size: visualSpec.iconSize,
+                        ),
                       ),
-                      child: Icon(
-                        item.isCluster ? Icons.layers_outlined : visual.icon,
-                        color: selected ? colors.onPrimary : visual.color,
-                        size: selected ? 21 : 20,
+                    if (visualSpec.level == MapMarkerVisualLevel.detailed)
+                      Container(
+                        key: ValueKey('marker-symbol-${item.stableKey}'),
+                        width: diameter,
+                        height: diameter,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: selected ? colors.primary : colors.surface,
+                          boxShadow: selected || highlight
+                              ? null
+                              : [
+                                  BoxShadow(
+                                    color: colors.shadow.withValues(alpha: .35),
+                                    blurRadius: 3,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                          border: highlight
+                              ? Border.all(
+                                  color: const Color(0xFFD4A017),
+                                  width: 1.5,
+                                )
+                              : null,
+                        ),
+                        child: Icon(
+                          visual.icon,
+                          color: selected ? colors.onPrimary : visual.color,
+                          size: visualSpec.iconSize,
+                        ),
                       ),
-                    ),
-                    if (recognized)
+                    if (recognized && !overview)
                       Positioned(
                         right: 0,
                         top: 0,
@@ -546,7 +675,7 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
                           ),
                         ),
                       ),
-                    if (visitLabel != null)
+                    if (visitLabel != null && !overview)
                       Positioned(
                         right: 0,
                         bottom: 0,
@@ -558,6 +687,38 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
                           color: colors.text,
                         ),
                       ),
+                    if (personal?.lists.isNotEmpty == true && !overview)
+                      if (visualSpec.level == MapMarkerVisualLevel.intermediate)
+                        Center(
+                          child: Icon(
+                            personalIcon,
+                            size: 8,
+                            color: personalColor,
+                          ),
+                        )
+                      else
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: colors.surface,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: colors.surface,
+                                width: 1,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(1),
+                              child: Icon(
+                                personalIcon,
+                                size: 13,
+                                color: personalColor,
+                              ),
+                            ),
+                          ),
+                        ),
                   ],
                 ),
               ),
@@ -567,4 +728,30 @@ class _AdaptivePlaceLayerState extends State<AdaptivePlaceLayer> {
       ),
     );
   }
+}
+
+class _MarkerAnchorPainter extends CustomPainter {
+  const _MarkerAnchorPainter(this.lines, this.color);
+
+  final List<(Offset, Offset)> lines;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final linePaint = Paint()
+      ..color = color.withValues(alpha: .72)
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    final anchorPaint = Paint()
+      ..color = color.withValues(alpha: .72)
+      ..style = PaintingStyle.fill;
+    for (final (anchor, marker) in lines) {
+      canvas.drawLine(anchor, marker, linePaint);
+      canvas.drawCircle(anchor, 2.5, anchorPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MarkerAnchorPainter oldDelegate) =>
+      oldDelegate.lines != lines || oldDelegate.color != color;
 }
