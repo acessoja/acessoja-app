@@ -74,3 +74,13 @@ frontend/android/.gradle/
 # Graphify local outputs and sensitive analysis inputs
 graphify-out/
 .graphifyignore.local
+
+# Configuracoes locais e credenciais do AcessoJa
+.env.*
+!.env.example
+!.env.docker.local.example
+!.env.docker.pg.example
+.compose-dev-vars
+backups/
+.venv-py312/
+frontend/config/dev.local.json

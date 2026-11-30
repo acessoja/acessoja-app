@@ -17,7 +17,8 @@ param(
     [ValidateSet('usb','emulador','wifi')][string]$Modo = 'usb',
     [string]$Dispositivo = '',
     [string]$ApiUrl = '',
-    [switch]$IgnorarFalhaApi
+    [switch]$IgnorarFalhaApi,
+    [switch]$Docker
 )
 $ErrorActionPreference = 'Stop'
 $raiz = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -129,6 +130,10 @@ if ($Modo -eq 'wifi') {
 }
 $definicoes['API_BASE_URL'] = $urlFinal
 
+if ($Docker) {
+    & (Join-Path $PSScriptRoot 'dev-docker.ps1')
+}
+
 # A resposta da API e independente dos tiles Stadia. Teste antes de abrir o app.
 $urlTeste = if ($Modo -eq 'wifi') { $urlFinal } else { 'http://127.0.0.1:8000' }
 try {
@@ -162,8 +167,14 @@ try {
     Write-Host '[AcessoJa] Arquivo de credenciais local nao sera enviado ao Git. Mantenha o terminal aberto.'
     Push-Location $frontend
     try {
-        $argumentos = @($flutter.Prefixo) + @('run', '-d', $Dispositivo, ('--dart-define-from-file=' + $temporario))
-        & $flutter.Executavel @argumentos
+        $argumentos = @($flutter.Prefixo) + @('run', '--profile', '-d', $Dispositivo, ('--dart-define-from-file=' + $temporario))
+        & $flutter.Executavel @argumentos 2>&1 | ForEach-Object {
+            $line = [string]$_
+            # Windows Gradle wrapper may echo Base64-encoded dart-defines, including the Stadia key.
+            $line = $line -replace '(?i)-Pdart-defines=[^\s]+', '-Pdart-defines=[REDACTED]'
+            $line = $line -replace '(?i)(STADIA_API_KEY=)[^,\s]+', '$1[REDACTED]'
+            Write-Output $line
+        }
         if ($LASTEXITCODE -ne 0) { throw 'flutter run terminou com erro. Verifique as mensagens acima.' }
     } finally { Pop-Location }
 } finally {
