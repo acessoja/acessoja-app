@@ -10,13 +10,114 @@
 param(
     [switch]$SemInstalarDependencias,
     [switch]$PrepararBanco,
-    [switch]$CarregarCatalogo
+    [switch]$CarregarCatalogo,
+    [switch]$Docker
 )
 $ErrorActionPreference = 'Stop'
 $raiz = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $frontend = Join-Path $raiz 'frontend'
 if ($CarregarCatalogo -and -not $PrepararBanco) {
     throw 'Para carregar o catalogo em um banco, use -PrepararBanco -CarregarCatalogo explicitamente.'
+}
+
+function New-PrivateCopyIfMissing([string]$Template, [string]$Destination) {
+    if (Test-Path -LiteralPath $Destination -PathType Leaf) {
+        Write-Host ('[AcessoJa] Arquivo privado existente preservado: ' + [IO.Path]::GetFileName($Destination))
+        return
+    }
+    if (-not (Test-Path -LiteralPath $Template -PathType Leaf)) { throw ('Template ausente: ' + [IO.Path]::GetFileName($Template)) }
+    Copy-Item -LiteralPath $Template -Destination $Destination
+    Write-Host ('[AcessoJa] Arquivo privado criado: ' + [IO.Path]::GetFileName($Destination)) -ForegroundColor Green
+}
+
+function New-SecureToken([int]$Length) {
+    $bytes = New-Object byte[] $Length
+    $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $generator.GetBytes($bytes) } finally { $generator.Dispose() }
+    return [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','A').Replace('/','B')
+}
+
+function Read-EnvValues([string]$Path) {
+    $values = @{}
+    foreach ($line in [IO.File]::ReadAllLines($Path)) {
+        if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') { $values[$Matches[1]] = $Matches[2] }
+    }
+    return $values
+}
+
+function Assert-DockerEnvPair([string]$LocalPath, [string]$PgPath) {
+    if (-not (Test-Path -LiteralPath $LocalPath) -and -not (Test-Path -LiteralPath $PgPath)) {
+        $password = New-SecureToken 36
+        $secretKey = New-SecureToken 64
+        $pgText = [IO.File]::ReadAllText($pgExample).Replace('replace-local-password', $password)
+        $localText = [IO.File]::ReadAllText($localExample).Replace('replace-local-password', $password).Replace('replace-local-secret', $secretKey)
+        if ($pgText.Contains('replace-local-') -or $localText.Contains('replace-local-')) { throw 'Os templates Docker contem placeholders nao reconhecidos.' }
+        [IO.File]::WriteAllText($PgPath, $pgText, (New-Object System.Text.UTF8Encoding($false)))
+        try { [IO.File]::WriteAllText($LocalPath, $localText, (New-Object System.Text.UTF8Encoding($false))) }
+        catch { Remove-Item -LiteralPath $PgPath -Force -ErrorAction SilentlyContinue; throw 'Nao foi possivel criar o segundo arquivo privado; o arquivo criado nesta tentativa foi removido.' }
+        Write-Host '[AcessoJa] Arquivos Docker privados criados com credenciais aleatorias.' -ForegroundColor Green
+        return
+    }
+    if ((Test-Path -LiteralPath $LocalPath) -xor (Test-Path -LiteralPath $PgPath)) {
+        throw 'Somente um arquivo .env.docker existe. Por seguranca, nenhum arquivo foi alterado. Restaure o par correspondente ao banco existente ou mova o unico arquivo para backup manual e prepare um banco novo.'
+    }
+    $pgValues = Read-EnvValues $PgPath
+    $localValues = Read-EnvValues $LocalPath
+    foreach ($key in @('POSTGRES_DB','POSTGRES_USER','POSTGRES_PASSWORD')) {
+        if (-not $pgValues.ContainsKey($key) -or [string]::IsNullOrWhiteSpace($pgValues[$key]) -or $pgValues[$key].StartsWith('replace-local-')) {
+            throw ('Configuracao incompleta/invalida em .env.docker.pg (' + $key + '). Nenhum arquivo foi alterado.')
+        }
+    }
+    if ($pgValues['POSTGRES_DB'] -cne 'acessoja_dev' -or $pgValues['POSTGRES_USER'] -cne 'acessoja_dev') {
+        throw 'POSTGRES_DB e POSTGRES_USER precisam corresponder ao healthcheck e contratos atuais do Compose. Arquivos preservados.'
+    }
+    foreach ($key in @('SECRET_KEY','DATABASE_URL','APP_ENV','DJANGO_SETTINGS_MODULE')) {
+        if (-not $localValues.ContainsKey($key) -or [string]::IsNullOrWhiteSpace($localValues[$key]) -or $localValues[$key].StartsWith('replace-local-')) {
+            throw ('Configuracao incompleta/invalida em .env.docker.local (' + $key + '). Nenhum arquivo foi alterado.')
+        }
+    }
+    $expectedPrefix = 'postgresql://' + $pgValues['POSTGRES_USER'] + ':'
+    $expectedSuffix = '@acessoja-postgres-dev:5432/' + $pgValues['POSTGRES_DB']
+    $databaseUrl = $localValues['DATABASE_URL']
+    if (-not $databaseUrl.StartsWith($expectedPrefix) -or -not $databaseUrl.EndsWith($expectedSuffix)) {
+        throw 'DATABASE_URL nao corresponde ao usuario/banco definidos no .env.docker.pg. Arquivos preservados; revise-os sem alterar o volume PostgreSQL.'
+    }
+    $urlPassword = $databaseUrl.Substring($expectedPrefix.Length, $databaseUrl.Length - $expectedPrefix.Length - $expectedSuffix.Length)
+    if ($urlPassword -cne $pgValues['POSTGRES_PASSWORD']) { throw 'As credenciais Django/PostgreSQL nao correspondem. Arquivos preservados; a senha de um volume inicializado exige procedimento manual no banco.' }
+    if ($localValues['DJANGO_SETTINGS_MODULE'] -cne 'acessoja.settings' -or $localValues['CACHE_URL'] -notmatch '^rediscache://acessoja-redis-dev:6379/\d+$') {
+        throw 'DJANGO_SETTINGS_MODULE ou CACHE_URL nao corresponde ao Compose local. Arquivos preservados.'
+    }
+    Write-Host '[AcessoJa] Arquivos Docker presentes e coerentes; valores secretos nao foram exibidos.' -ForegroundColor Green
+}
+
+$exemplo = Join-Path $frontend 'config\dev.example.json'
+$local = Join-Path $frontend 'config\dev.local.json'
+New-PrivateCopyIfMissing $exemplo $local
+
+if ($Docker) {
+    $dockerCommand = Get-Command docker -ErrorAction SilentlyContinue
+    if (-not $dockerCommand) { throw 'Docker CLI nao encontrado. Instale Docker Desktop e habilite integracao WSL2.' }
+    $version = (& $dockerCommand.Source compose version --short 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Docker Compose plugin nao esta disponivel.' }
+    if ($version -notmatch '^v?(\d+)\.(\d+)') { throw 'Nao foi possivel identificar a versao do Docker Compose.' }
+    $composeMajor = [int]$Matches[1]; $composeMinor = [int]$Matches[2]
+    if ($composeMajor -lt 2 -or ($composeMajor -eq 2 -and $composeMinor -lt 30)) { throw ('Docker Compose 2.30+ necessario para env_file format raw; encontrado: ' + $version) }
+    & $dockerCommand.Source info --format '{{.OSType}}' *> $null
+    if ($LASTEXITCODE -ne 0) { throw 'Docker Desktop nao esta iniciado ou o engine WSL2 nao esta acessivel.' }
+    $osType = (& $dockerCommand.Source info --format '{{.OSType}}' 2>$null | Out-String).Trim()
+    if ($osType -ne 'linux') { throw 'O Docker engine precisa estar em modo Linux containers (WSL2).' }
+    Write-Host ('[AcessoJa] Docker engine Linux e Compose ' + $version + ' detectados.') -ForegroundColor Green
+    $pgExample = Join-Path $raiz '.env.docker.pg.example'
+    $localExample = Join-Path $raiz '.env.docker.local.example'
+    $pgFile = Join-Path $raiz '.env.docker.pg'
+    $localFile = Join-Path $raiz '.env.docker.local'
+    Assert-DockerEnvPair $localFile $pgFile
+    $android = Get-Command adb -ErrorAction SilentlyContinue
+    if (-not $android) { throw 'ADB nao encontrado. Instale Android SDK Platform-Tools e configure PATH ou ANDROID_SDK_ROOT.' }
+    Write-Host '[AcessoJa] ADB detectado.' -ForegroundColor Green
+    Write-Host '[AcessoJa] Ative WSL2 e a integracao da distribuicao em Docker Desktop > Settings > Resources > WSL Integration.'
+    Write-Host '[AcessoJa] Para Android, habilite Opcoes do desenvolvedor e Depuracao USB no telefone.'
+    return
 }
 $python = $null
 foreach ($candidato in @((Join-Path $raiz '.venv\Scripts\python.exe'), (Join-Path $raiz 'venv\Scripts\python.exe'))) {
@@ -76,16 +177,6 @@ if (-not (Test-Path -LiteralPath $envLocal -PathType Leaf)) {
     Write-Host '[AcessoJa] .env existente preservado integralmente.'
 }
 
-$exemplo = Join-Path $frontend 'config\dev.example.json'
-$local = Join-Path $frontend 'config\dev.local.json'
-if (-not (Test-Path -LiteralPath $local -PathType Leaf)) {
-    if (-not (Test-Path -LiteralPath $exemplo -PathType Leaf)) { throw 'dev.example.json ausente.' }
-    Copy-Item -LiteralPath $exemplo -Destination $local
-    Write-Host '[AcessoJa] dev.local.json criado. Insira sua chave Stadia somente nesse arquivo.' -ForegroundColor Green
-} else {
-    Write-Host '[AcessoJa] Configuracao local Flutter preservada.'
-}
-
 $fvm = Get-Command fvm -ErrorAction SilentlyContinue
 $flutter = Get-Command flutter -ErrorAction SilentlyContinue
 if ($fvm) { $flutterExe = $fvm.Source; $prefixo = @('flutter') }
@@ -97,7 +188,7 @@ if (-not $flutterExe) {
     $versaoArgs = @($prefixo) + @('--version')
     $versaoFlutter = (& $flutterExe @versaoArgs 2>&1 | Out-String)
     if ($LASTEXITCODE -ne 0 -or $versaoFlutter -notmatch 'Flutter\s+3\.47\.\d+(?:\s|$)') {
-        throw 'Este repositÃ³rio aceita Flutter 3.47.x; o FVM permanece fixado em 3.47.4. Ajuste Flutter/FVM antes de instalar dependencias.'
+        throw 'Este repositorio aceita Flutter 3.47.x; o FVM permanece fixado em 3.47.4. Ajuste Flutter/FVM antes de instalar dependencias.'
     }
     Push-Location $frontend
     try {
