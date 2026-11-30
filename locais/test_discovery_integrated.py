@@ -197,11 +197,11 @@ def test_resource_filtered_list_uses_batch_evidence_and_matches_annotated_projec
 
     from evidencias.query_projection import annotate_quality
     from locais.views import LocalViewSet
-    from locais.serializers import LocalSerializer
-    from locais.services.accessibility import populate_accessibility_context, populate_accessibility_filter_context
-    from locais.accessibility import presence_count
+    from locais.services.accessibility import (
+        populate_accessibility_context,
+        populate_accessibility_filter_context,
+    )
     from rest_framework.test import APIRequestFactory
-    from unittest.mock import patch
 
     confirmed = local("Confirmed", osm_id="node/12701")
     unknown = local("Unknown")
@@ -228,8 +228,18 @@ def test_resource_filtered_list_uses_batch_evidence_and_matches_annotated_projec
         candidate_context = populate_accessibility_filter_context(
             [confirmed], {"request": APIRequestFactory().get(URL)}, [B]
         )
-    comparable = ("accessibility_states", "visible_review_stats", "review_resource_masks", "accessibility_classifications", "public_registration_keys", "resolved_subcategories", "catalog_provenance")
-    assert {key: annotated_context.get(key) for key in comparable} == {key: batch_context.get(key) for key in comparable}
+    comparable = (
+        "accessibility_states",
+        "visible_review_stats",
+        "review_resource_masks",
+        "accessibility_classifications",
+        "public_registration_keys",
+        "resolved_subcategories",
+        "catalog_provenance",
+    )
+    annotated_projection = {key: annotated_context.get(key) for key in comparable}
+    batch_projection = {key: batch_context.get(key) for key in comparable}
+    assert annotated_projection == batch_projection
     assert candidate_context["accessibility_states"][(confirmed.pk, None)][B]["state"] == batch_context[
         "accessibility_states"
     ][(confirmed.pk, None)][B]["state"]
@@ -250,7 +260,8 @@ def test_resource_filtered_list_uses_batch_evidence_and_matches_annotated_projec
     assert actual_response.status_code == 200, actual_response.data
     actual = actual_response.data
     assert [row["id_local"] for row in actual] == [confirmed.pk]
-    assert actual[0]["accessibility"][B]["state"] == batch_context["accessibility_states"][(confirmed.pk, None)][B]["state"]
+    expected_state = batch_context["accessibility_states"][(confirmed.pk, None)][B]["state"]
+    assert actual[0]["accessibility"][B]["state"] == expected_state
     assert actual[0]["accessibility"][B]["state"] == "presence_reported"
     assert actual[0]["accessibility"][B]["evidence"][0]["confirmed_at"]
     assert unknown.pk not in {row["id_local"] for row in actual}

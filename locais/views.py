@@ -214,7 +214,8 @@ class LocalViewSet(viewsets.ModelViewSet):
                 populate_accessibility_context(page, page_context)
                 return self.get_serializer(page, many=True, context=page_context).data
         else:
-            serialize_page = lambda page: self.get_serializer(page, many=True, context=context).data
+            def serialize_page(page):
+                return self.get_serializer(page, many=True, context=context).data
 
         response = options.response(
             rows, request, serialize_page
