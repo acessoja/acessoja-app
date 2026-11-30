@@ -21,6 +21,7 @@ from modal_avaliacao.models import ModalAvaliacao
 
 pytestmark = pytest.mark.django_db
 URL = "/api/locais/descoberta/"
+LOCAL_LIST_URL = "/api/locais/"
 MAP_INDEX_URL = "/api/locais/indice-mapa/"
 R = "rampa_acesso"
 B = "banheiro_acessivel"
@@ -189,6 +190,166 @@ def test_manual_all_any_prioritize_and_legacy_envelopes():
             == 2
         )
     assert isinstance(api().get("/api/locais/").data, list)
+
+
+def test_resource_filtered_list_uses_batch_evidence_and_matches_annotated_projection():
+    from unittest.mock import patch
+
+    from evidencias.query_projection import annotate_quality
+    from locais.views import LocalViewSet
+    from locais.services.accessibility import (
+        populate_accessibility_context,
+        populate_accessibility_filter_context,
+    )
+    from rest_framework.test import APIRequestFactory
+
+    confirmed = local("Confirmed", osm_id="node/12701")
+    unknown = local("Unknown")
+    from django.contrib.auth import get_user_model
+    from django.utils import timezone
+    from evidencias.capture import sync_catalog_entries
+    from evidencias.models import EvidenceConfirmation, ResourceEvidence
+
+    evidence = catalog("OSM linked", {"amenity": "cafe", "toilets:wheelchair": "yes"}, linked=confirmed, number=12701)
+    sync_catalog_entries([evidence])
+    root = ResourceEvidence.objects.get(external_id=evidence.poi.external_id, resource=B)
+    confirmer = get_user_model().objects.create_user(
+        nome="Confirmador", email="confirmer@equivalence.invalid", password="test-password"
+    )
+    EvidenceConfirmation.objects.create(revision=root.current_revision, user=confirmer, confirmed_at=timezone.now())
+
+    annotated = list(annotate_quality(Local.objects.filter(pk=confirmed.pk)))
+    batch = list(Local.objects.filter(pk=confirmed.pk))
+    # Normalize dynamic evaluation times and compare the exact public context,
+    # including review masks, confirmation statistics and OSM identity linking.
+    with patch("evidencias.projection.timezone.now", return_value=timezone.now()):
+        annotated_context = populate_accessibility_context(annotated, {"request": APIRequestFactory().get(URL)})
+        batch_context = populate_accessibility_context(batch, {"request": APIRequestFactory().get(URL)})
+        candidate_context = populate_accessibility_filter_context(
+            [confirmed], {"request": APIRequestFactory().get(URL)}, [B]
+        )
+    comparable = (
+        "accessibility_states",
+        "visible_review_stats",
+        "review_resource_masks",
+        "accessibility_classifications",
+        "public_registration_keys",
+        "resolved_subcategories",
+        "catalog_provenance",
+    )
+    annotated_projection = {key: annotated_context.get(key) for key in comparable}
+    batch_projection = {key: batch_context.get(key) for key in comparable}
+    assert annotated_projection == batch_projection
+    assert candidate_context["accessibility_states"][(confirmed.pk, None)][B]["state"] == batch_context[
+        "accessibility_states"
+    ][(confirmed.pk, None)][B]["state"]
+    assert candidate_context["visible_review_stats"][(confirmed.pk, None)] == batch_context[
+        "visible_review_stats"
+    ][(confirmed.pk, None)]
+    assert candidate_context["resolved_subcategories"][confirmed.pk] == batch_context[
+        "resolved_subcategories"
+    ][confirmed.pk]
+
+    # The ordinary unpaginated listing with an accessibility filter must avoid
+    # annotate_quality while still returning the same public serializer shape.
+    with (
+        patch.object(LocalViewSet, "get_queryset", side_effect=AssertionError("correlated projection used")),
+        patch("evidencias.projection.timezone.now", return_value=timezone.now()),
+    ):
+        actual_response = api().get(LOCAL_LIST_URL, {"recursos": B})
+    assert actual_response.status_code == 200, actual_response.data
+    actual = actual_response.data
+    assert [row["id_local"] for row in actual] == [confirmed.pk]
+    expected_state = batch_context["accessibility_states"][(confirmed.pk, None)][B]["state"]
+    assert actual[0]["accessibility"][B]["state"] == expected_state
+    assert actual[0]["accessibility"][B]["state"] == "presence_reported"
+    assert actual[0]["accessibility"][B]["evidence"][0]["confirmed_at"]
+    assert unknown.pk not in {row["id_local"] for row in actual}
+
+
+def test_filtered_list_preserves_invalid_withdrawn_and_superseded_review_masks():
+    from evidencias.models import EvidenceRevision, ResourceEvidence
+    from modal_avaliacao.models import ModalAvaliacao
+
+    author = user("masked")
+    place = local("Masked")
+    review = ModalAvaliacao.objects.create(
+        user=author,
+        local=place,
+        verified_author=True,
+        estrelas=5,
+        comentario="Synthetic",
+        questionnaire_version=3,
+        answers={R: "yes"},
+        answer_dates={},
+    )
+    root = ResourceEvidence.objects.get(review=review, resource=R)
+    response = api().get(LOCAL_LIST_URL, {"recursos": R, "paginated": "true"})
+    assert response.status_code == 200
+    assert response.data["count"] == 1
+    assert response.data["results"][0]["accessibility"][R]["state"] == "presence_reported"
+
+    EvidenceRevision.objects.filter(pk=root.current_revision_id).update(is_valid=False)
+    response = api().get(LOCAL_LIST_URL, {"recursos": R, "incluir_desconhecidos": "true", "paginated": "true"})
+    assert response.status_code == 200 and response.data["count"] == 1
+    assert response.data["results"][0]["accessibility"][R]["state"] == "unknown"
+    # Invalid, withdrawn and superseded review resources remain masked and do
+    # not re-enter the public summary through batch candidate selection.
+    assert ResourceEvidence.objects.get(review=review, resource=R).current_revision.is_valid is False
+    for inactive in ("withdrawn", "superseded"):
+        ResourceEvidence.objects.filter(pk=root.pk).update(**{inactive: True})
+        response = api().get(
+            LOCAL_LIST_URL,
+            {"recursos": R, "incluir_desconhecidos": "true", "paginated": "true"},
+        )
+        assert response.status_code == 200 and response.data["count"] == 1
+        assert response.data["results"][0]["accessibility"][R]["state"] == "unknown"
+
+
+def test_accessibility_filter_avoids_correlated_projection_for_all_modes():
+    from unittest.mock import patch
+    from django.db import connection
+
+    local("Ramp", {R: "presence_reported"})
+    local("Unknown")
+    for query in (
+        {"recursos": R},
+        {"recursos": f"{R},{B}", "combinacao_recursos": "qualquer"},
+        {"recursos": R, "incluir_desconhecidos": "true"},
+        {"recursos": R, "modo_recursos": "priorizar"},
+        {"subcategorias": "hospital"},
+    ):
+        queries = []
+
+        def record(execute, sql, params, many, context):
+            queries.append(sql)
+            return execute(sql, params, many, context)
+
+        with patch("locais.views.LocalViewSet.get_queryset", side_effect=AssertionError("correlated projection used")):
+            with connection.execute_wrapper(record):
+                response = api().get(LOCAL_LIST_URL, {**query, "paginated": "true"})
+        assert response.status_code == 200, (query, response.data)
+        assert not any("JSONB_AGG" in sql.upper() for sql in queries)
+        assert len(queries) <= 15, len(queries)
+
+
+def test_filtered_pagination_orders_and_deduplicates_after_resource_matching():
+    ids = [
+        local(name, {R: "presence_reported"}).pk
+        for name in ("Charlie", "Alpha", "Bravo")
+    ]
+    local("Ignored")
+    response = api().get(LOCAL_LIST_URL, {"paginated": "true", "page_size": "1", "recursos": R})
+    collected = []
+    while True:
+        assert response.status_code == 200
+        assert response.data["count"] == 3
+        collected.extend(row["id_local"] for row in response.data["results"])
+        if not response.data["next"]:
+            break
+        response = api().get(response.data["next"])
+    assert collected == [ids[1], ids[2], ids[0]]
+    assert len(set(collected)) == len(collected)
 
 
 def test_unknown_opt_in_never_scores_or_accepts_absence():
