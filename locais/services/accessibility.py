@@ -7,6 +7,124 @@ from django.db.models import Q, Subquery
 from modal_avaliacao.models import ModalAvaliacao
 
 
+def populate_accessibility_filter_context(locals_, context, resources):
+    """Build only the small candidate projection needed to match a page.
+
+    The API still loads the complete accessibility context for serialized rows.
+    This path exists for global filtering/counting and avoids materializing ORM
+    evidence/revision objects for resources that cannot affect the filter.
+    """
+    from datetime import datetime, timezone
+
+    from acessoja.accessibility_catalog import RESOURCE_IDS
+    from evidencias.projection import visible_query
+    from locais.catalog_models import CatalogEntry, CatalogScope
+    from locais.accessibility import combine_states
+    from locais.services.categories import canonical_subcategory
+
+    locals_ = list(locals_)
+    ids = [local.pk for local in locals_]
+    by_id = {local.pk: local for local in locals_}
+    identity_to_locals = defaultdict(set)
+    identities = []
+    for local in locals_:
+        if local.osm_id:
+            identity_to_locals[local.osm_id].add(local.pk)
+            identities.append(local.osm_id)
+
+    active_batches = Subquery(CatalogScope.objects.filter(active_batch__isnull=False).values("active_batch_id"))
+    editions = list(
+        CatalogEntry.objects.filter(batch_id__in=active_batches)
+        .filter(Q(poi__local_id__in=ids) | Q(poi__external_id__in=identities))
+        .values("poi__local_id", "poi__external_id", "source_status", "tags")
+    )
+    classification_by_local, classification_by_identity = defaultdict(list), defaultdict(list)
+    for edition in editions:
+        local_id, external_id = edition["poi__local_id"], edition["poi__external_id"]
+        if local_id in by_id:
+            identity_to_locals[external_id].add(local_id)
+        if edition["source_status"] == "available":
+            classification_by_identity[external_id].append(edition["tags"])
+            if local_id in by_id:
+                classification_by_local[local_id].append(edition["tags"])
+    for identity in identity_to_locals:
+        if identity not in identities:
+            identities.append(identity)
+
+    from evidencias.models import ResourceEvidence
+
+    evidence_rows = ResourceEvidence.objects.filter(
+        Q(local_id__in=ids) | Q(external_id__in=identities),
+        visible_query(),
+        current_revision__isnull=False,
+        current_revision__is_valid=True,
+        withdrawn=False,
+        superseded=False,
+        resource__in=resources,
+    ).values_list(
+        "pk", "local_id", "external_id", "resource", "source", "owner_id",
+        "current_revision__state", "current_revision__received_at",
+    )
+    by_local_resource = defaultdict(dict)
+    for row_id, local_id, external_id, resource, source, owner_id, state, received_at in evidence_rows:
+        targets = set()
+        if local_id in by_id:
+            targets.add(local_id)
+        if external_id:
+            targets.update(identity_to_locals.get(external_id, ()))
+        for target in targets:
+            by_local_resource[(target, resource)][row_id] = (source, owner_id, state, received_at, str(row_id))
+
+    grouped = defaultdict(list)
+    visible = Q(is_valid=True, user__mostrar_avaliacoes=True, user__is_active=True)
+    reviews = ModalAvaliacao.objects.filter(local_id__in=ids, is_current=True).filter(visible).values(
+        "id", "local_id", "questionnaire_version", "estrelas"
+    )
+    for row in reviews:
+        grouped[row["local_id"]].append(row)
+
+    own_id = getattr(getattr(context.get("request"), "user", None), "pk", None)
+    states = context.setdefault("accessibility_states", {})
+    ratings = context.setdefault("visible_review_stats", {})
+    classifications = context.setdefault("resolved_subcategories", {})
+    minimum = datetime.min.replace(tzinfo=timezone.utc)
+    for local in locals_:
+        local_rows = grouped[local.pk]
+        ratings[(local.pk, own_id)] = {
+            "count": len([row for row in local_rows if 1 <= row["estrelas"] <= 5]),
+            "average": (
+                sum(row["estrelas"] for row in local_rows if 1 <= row["estrelas"] <= 5)
+                / len([row for row in local_rows if 1 <= row["estrelas"] <= 5])
+                if any(1 <= row["estrelas"] <= 5 for row in local_rows)
+                else None
+            ),
+        }
+        classifications[local.pk] = canonical_subcategory(
+            local.categoria,
+            local.subcategoria,
+            [*classification_by_local[local.pk], *classification_by_identity[local.osm_id]],
+        )
+        information = {key: {"state": "unknown"} for key in RESOURCE_IDS}
+        for resource in resources:
+            rows = by_local_resource.get((local.pk, resource), {}).values()
+            independent, latest = [], {}
+            for source, owner_id, state, received_at, row_id in rows:
+                if source != "user" or owner_id is None:
+                    independent.append(state)
+                    continue
+                key = (resource, owner_id)
+                prior = latest.get(key)
+                stamp = received_at or minimum
+                if prior is None or (stamp, row_id) > (prior[0], prior[1]):
+                    latest[key] = (stamp, row_id, state)
+            information[resource] = {
+                "state": combine_states([*independent, *(item[2] for item in latest.values())])
+                if independent or latest else "unknown"
+            }
+        states[(local.pk, own_id)] = information
+    return context
+
+
 def populate_accessibility_context(locals_, context):
     locals_ = list(locals_)
     request = context.get("request")

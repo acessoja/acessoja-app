@@ -14,7 +14,11 @@ from .serializers import ArrivalRequestSerializer, LocalSerializer, VisitaRecent
 from acessoja.accessibility_catalog import catalog
 from .accessibility import matching_resources, parse_filters, presence_count
 from .accessibility_serializers import ResourceCatalogSerializer
-from .services.accessibility import local_accessibility, populate_accessibility_context
+from .services.accessibility import (
+    local_accessibility,
+    populate_accessibility_context,
+    populate_accessibility_filter_context,
+)
 
 
 class LocalWritePermission(BasePermission):
@@ -119,7 +123,25 @@ class LocalViewSet(viewsets.ModelViewSet):
         # Reject repeated parameters rather than silently accepting the last value.
         if any(len(request.query_params.getlist(key)) != 1 for key in request.query_params):
             raise ValidationError({"filters": "Envie cada parâmetro uma vez; listas usam vírgula."})
-        qs = self.get_queryset()
+        # A plain, name/proximity-sorted page does not need evidence from every
+        # place.  Select the page from the cheap place rows first, then build
+        # its accessibility context.  Evidence filters, personalized rating
+        # order, and subcategory resolution still use the full-set path below
+        # because their semantics depend on information from every candidate.
+        page_can_be_selected_early = (
+            options.paginated
+            and not filters["resources"]
+            and filters["mode"] == "filtrar"
+            and options.ordering in ("name", "proximity")
+            and not filters["subcategories"]
+        )
+        # Accessibility filters need the complete candidate set to preserve
+        # their count, ranking and ordering semantics.  They do not need the
+        # correlated JSONB evidence projection: populate_accessibility_context
+        # can load the same public evidence set in batches for plain Local rows.
+        # Keep get_queryset() unchanged for detail and other API consumers.
+        use_batch_evidence = bool(filters["resources"] or filters["subcategories"] or filters["mode"] == "priorizar")
+        qs = self.queryset.all() if page_can_be_selected_early or use_batch_evidence else self.get_queryset()
         if filters["categories"]:
             qs = qs.filter(categoria__in=filters["categories"])
         if filters["search"]:
@@ -136,10 +158,29 @@ class LocalViewSet(viewsets.ModelViewSet):
             qs = qs.annotate(has_catalog=Exists(editions)).filter(
                 Q(has_catalog=True) | (Q(osm_id__isnull=False) & ~Q(osm_id=""))
             )
+        if page_can_be_selected_early:
+            candidates = [local for local in qs if options.contains(local)]
+            rows = options.order(candidates, self.get_serializer_context())
+            context = self.get_serializer_context()
+            context["missing_resources"] = {}
+
+            def serialize_page(page):
+                populate_accessibility_context(page, context)
+                return self.get_serializer(page, many=True, context=context).data
+
+            response = options.response(rows, request, serialize_page)
+            response["Cache-Control"] = "private, no-store"
+            response["Vary"] = "Authorization, Cookie"
+            return response
         from .services.categories import matches_category
 
         locals_ = [local for local in qs if options.contains(local)]
-        context = populate_accessibility_context(locals_, self.get_serializer_context())
+        paged_resource_filter = options.paginated and bool(filters["resources"])
+        context = (
+            populate_accessibility_filter_context(locals_, self.get_serializer_context(), filters["resources"])
+            if paged_resource_filter
+            else populate_accessibility_context(locals_, self.get_serializer_context())
+        )
         context["missing_resources"] = {}
         matched = []
         for local in locals_:
@@ -163,8 +204,20 @@ class LocalViewSet(viewsets.ModelViewSet):
         rows = options.order(matched, context)
         if filters["mode"] == "priorizar":
             rows.sort(key=lambda local: -presence_count(local_accessibility(local, context), filters["resources"]))
+
+        if paged_resource_filter:
+            def serialize_page(page):
+                page_context = self.get_serializer_context()
+                page_context["missing_resources"] = {
+                    local.pk: context["missing_resources"].get(local.pk, []) for local in page
+                }
+                populate_accessibility_context(page, page_context)
+                return self.get_serializer(page, many=True, context=page_context).data
+        else:
+            serialize_page = lambda page: self.get_serializer(page, many=True, context=context).data
+
         response = options.response(
-            rows, request, lambda page: self.get_serializer(page, many=True, context=context).data
+            rows, request, serialize_page
         )
         response["Cache-Control"] = "private, no-store"
         response["Vary"] = "Authorization, Cookie"
