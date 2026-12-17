@@ -2,10 +2,12 @@
 
 import re
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as ModelValidationError
+from django.core.cache import cache
 from django.db import connection, IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -14,6 +16,7 @@ from acessoja.accessibility_catalog import CATALOG_VERSION, RESOURCE_IDS
 from favoritos.models import Favorito
 from locais.catalog_models import CatalogBatch, CatalogEntry, CatalogPOI, CatalogScope
 from locais.models import Local, VisitaRecente
+from locais.discovery_integrated import stable
 from locais.services.catalog_rules import source_values, MUNICIPALITY
 from locais.services.categories import SUBCATEGORIES, subcategory_for
 from locais.accessibility import matching_resources, presence_count
@@ -59,6 +62,24 @@ def personal(resources=(R, B), **extra):
             **extra,
         },
     }
+
+
+def test_stable_strips_nested_rendering_clocks_without_mutating_source():
+    unchanged = {"state": "unknown", "evidence": []}
+    source = {
+        "accessibility": {"rampa_acesso": {"state": "present", "evaluated_at": "volatile"}},
+        "unchanged": unchanged,
+        "sequence": ({"nested": [{"evaluated_at": "volatile", "value": 7}]},),
+    }
+
+    result = stable(source)
+
+    assert result == {
+        "accessibility": {"rampa_acesso": {"state": "present"}},
+        "unchanged": unchanged,
+        "sequence": [{"nested": [{"value": 7}]}],
+    }
+    assert source["accessibility"]["rampa_acesso"]["evaluated_at"] == "volatile"
 
 
 def catalog(name="OSM", tags=None, linked=None, number=1):
@@ -403,7 +424,13 @@ def test_public_map_index_is_compact_public_stable_and_etag_validated():
     }
     assert all(set(row) <= allowed for row in response.data["results"])
     etag = response["ETag"]
-    assert api().get(MAP_INDEX_URL, HTTP_IF_NONE_MATCH=etag).status_code == 304
+    cache_key = f"public-map-index-v1:{etag[1:-1]}"
+    cache.delete(cache_key)
+    with patch("locais.discovery_integrated.canonical_documents", side_effect=AssertionError("unexpected rebuild")):
+        unchanged = api().get(MAP_INDEX_URL, HTTP_IF_NONE_MATCH=etag)
+    assert unchanged.status_code == 304
+    assert unchanged["ETag"] == etag
+    assert cache.get(cache_key) is None
 
     first.nome = "Nome público atualizado"
     first.save(update_fields=["nome"])
