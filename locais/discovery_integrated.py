@@ -158,7 +158,9 @@ def validate_personal(data):
     }
 
 
-def canonical_documents(request, options, filters, *, marker_projection=False, public_projection=False):
+def canonical_documents(
+    request, options, filters, *, marker_projection=False, public_projection=False, compute_version=True
+):
     """Bounded projection, constant query count; no all-catalog device transfer."""
     scope = CatalogScope.objects.select_related("active_batch").filter(pk=MUNICIPALITY).first()
     cap = max(1, min(getattr(settings, "DISCOVERY_MAX_CANDIDATES", 5000), 20000))
@@ -244,13 +246,17 @@ def canonical_documents(request, options, filters, *, marker_projection=False, p
     project_catalog_places(entries, external)
     for row in external:
         row["canonical_id"] = row["external_id"]
-    version = digest(
-        {
-            "documents": [*internal, *external],
-            "catalog": CATEGORY_VERSION,
-            "scope": [scope.revision, str(scope.active_batch_id)] if scope else None,
-            "partial": truncated,
-        }
+    version = (
+        digest(
+            {
+                "documents": [*internal, *external],
+                "catalog": CATEGORY_VERSION,
+                "scope": [scope.revision, str(scope.active_batch_id)] if scope else None,
+                "partial": truncated,
+            }
+        )
+        if compute_version
+        else None
     )
     coverage = bool(scope and scope.active_batch and scope.active_batch.complete)
     metadata = {
@@ -541,6 +547,14 @@ class PublicMapIndexAPIView(APIView):
             ]
         )
         etag = f'"{version}"'
+        response_etag = request.headers.get("If-None-Match", "")
+        if etag in {token.strip() for token in response_etag.split(",")} or "*" in response_etag:
+            # The ETag is derived from the current data version above, so a
+            # matching validator needs neither Redis deserialization nor a
+            # rebuild of the cached representation.
+            response = Response(status=304)
+            response["ETag"] = etag
+            return response
         cache_key = f"{self.cache_prefix}:{version}"
         payload = cache.get(cache_key)
         if payload is None:
@@ -551,6 +565,7 @@ class PublicMapIndexAPIView(APIView):
                 parse_filters({}),
                 marker_projection=True,
                 public_projection=True,
+                compute_version=False,
             )
             compact = []
             for row in rows:
@@ -615,10 +630,6 @@ class PublicMapIndexAPIView(APIView):
                 "results": compact,
             }
             cache.set(cache_key, payload, timeout=3600)
-        response_etag = request.headers.get("If-None-Match", "")
-        if etag in {token.strip() for token in response_etag.split(",")} or "*" in response_etag:
-            response = Response(status=304)
-        else:
-            response = Response(payload)
+        response = Response(payload)
         response["ETag"] = etag
         return response
