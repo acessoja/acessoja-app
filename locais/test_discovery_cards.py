@@ -117,6 +117,25 @@ def test_resource_filters_before_page_and_remote_search():
     assert client().get(URL, {"paginated": "true", "search": "distante"}).data["count"] == 1
 
 
+def test_simple_paged_discovery_builds_accessibility_only_for_the_requested_page():
+    from locais.services.accessibility import populate_accessibility_context
+
+    places = [place(name) for name in ("Delta", "Bravo", "Charlie", "Alpha")]
+    legacy = client().get(URL).data
+    with patch(
+        "locais.views.populate_accessibility_context", wraps=populate_accessibility_context
+    ) as populate:
+        response = client().get(URL, {"paginated": "true", "page": "1", "page_size": "2"})
+
+    assert response.status_code == 200
+    assert response.data["count"] == 4
+    assert [row["id_local"] for row in response.data["results"]] == [places[3].pk, places[1].pk]
+    legacy_by_id = {row["id_local"]: row for row in legacy}
+    assert response.data["results"] == [legacy_by_id[places[3].pk], legacy_by_id[places[1].pk]]
+    populate.assert_called_once()
+    assert [local.pk for local in populate.call_args.args[0]] == [places[3].pk, places[1].pk]
+
+
 def test_manual_auth_retry_changed_body_deleted_receipt_and_no_side_effects():
     user = owner()
     api = client(user)

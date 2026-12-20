@@ -1,0 +1,76 @@
+﻿name: acessoja-dev
+
+services:
+  db:
+    image: postgres:16.15-alpine
+    container_name: acessoja-postgres-dev
+    env_file:
+      - path: ./.env.docker.pg
+        format: raw
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - acessoja-dev
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acessoja_dev -d acessoja_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  cache:
+    image: redis:7.4-alpine
+    container_name: acessoja-redis-dev
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - noeviction
+    networks:
+      - acessoja-dev
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: deploy/staging/Dockerfile
+    image: acessoja-backend-dev:latest
+    command: ["sh", "-c", "python manage.py migrate --noinput && exec python manage.py runserver 0.0.0.0:8000 --noreload"]
+    env_file:
+      - path: ./.env.docker.local
+        format: raw
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - media-data:/var/lib/acessoja/media
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    networks:
+      - acessoja-dev
+    restart: unless-stopped
+
+networks:
+  acessoja-dev:
+    external: true
+    name: acessoja-dev
+
+volumes:
+  postgres-data:
+    external: true
+    name: acessoja-postgres-dev
+  media-data:
+    external: true
+    name: acessoja-media-dev

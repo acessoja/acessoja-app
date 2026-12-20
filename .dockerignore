@@ -20,3 +20,15 @@ frontend/build/*
 !frontend/build/web/**
 *.zip
 *.patch
+
+# Arquivos privados e locais do AcessoJa
+.compose-dev-vars
+.env.docker.local
+.env.docker.pg
+.env.docker.*
+backups/
+.venv-py312/
+frontend/config/dev.local.json
+frontend/config/*.local.json
+.codex/
+demo_video_assets/
