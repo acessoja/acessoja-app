@@ -5,6 +5,7 @@ import '../app_theme.dart';
 import '../l10n/map_strings.dart';
 import '../l10n/strings.dart';
 import '../models/map_place.dart';
+import '../models/accessibility_compatibility.dart';
 import '../models/place_category.dart';
 import '../models/evidence.dart';
 import '../models/accessibility_catalog.dart';
@@ -17,6 +18,8 @@ import '../services/route_service.dart';
 import 'resource_information_list.dart';
 import 'accessibility_results_card.dart';
 import 'place_reviews_section.dart';
+import 'visit_criteria_dialog.dart';
+import 'visit_compatibility_details.dart';
 
 /// Shared information surface. Presentation is owned by the map coordinator;
 /// standalone detail routes retain this content without changing their callers.
@@ -72,6 +75,19 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
   bool _expanded = false;
   String _accessibilityDimension = 'physical';
   int _session = AppHttp.sessionRevision.value;
+  VisitCriteria? _visit;
+  final _visitDetailsKey = GlobalKey();
+  int _placeRevision = 0;
+
+  @override
+  void didUpdateWidget(covariant MapPlacePreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_model(oldWidget.place).id != model.id) {
+      _visit = null;
+      _placeRevision++;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -82,6 +98,7 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
     if (mounted) {
       setState(() {
         _session = AppHttp.sessionRevision.value;
+        _visit = null;
         _visited.clear();
       });
     }
@@ -93,9 +110,11 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
     super.dispose();
   }
 
-  MapPlace get model => widget.place['source'] == 'openstreetmap'
-      ? MapPlace.external(widget.place)
-      : MapPlace.internal(widget.place);
+  MapPlace get model => _model(widget.place);
+  MapPlace _model(Map<String, dynamic> data) =>
+      data['source'] == 'openstreetmap'
+      ? MapPlace.external(data)
+      : MapPlace.internal(data);
   bool get expanded =>
       widget.detailed ||
       (widget.coordinator == null
@@ -111,6 +130,122 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
         _section = value;
       });
     }
+  }
+
+  Future<void> _editVisit() async {
+    final session = _session;
+    final revision = _placeRevision;
+    final initial = _visit;
+    final search = Set<String>.of(widget.matchResources);
+    final result = await showDialog<VisitCriteria>(
+      context: context,
+      builder: (_) => VisitCriteriaDialog(initial: initial, search: search),
+    );
+    if (!mounted ||
+        result == null ||
+        session != _session ||
+        revision != _placeRevision) {
+      return;
+    }
+    setState(() => _visit = result);
+  }
+
+  Future<void> _showVisitDetails() async {
+    final revision = _placeRevision;
+    show(PlacePanelSection.accessibility);
+    await WidgetsBinding.instance.endOfFrame;
+    final target = _visitDetailsKey.currentContext;
+    if (target != null && target.mounted && revision == _placeRevision) {
+      await Scrollable.ensureVisible(target);
+    }
+  }
+
+  Widget _visitSummary(
+    BuildContext context,
+    MapPlace place, {
+    void Function(String, Map<String, dynamic>)? onProjection,
+    VoidCallback? onChanged,
+  }) {
+    final selected = _visit?.$2 ?? const <String>{};
+    final result = AccessibilityCompatibility.forPlace(
+      place,
+      selected,
+      essential: _visit?.$3 ?? const <String>{},
+    );
+    return Column(
+      key: expanded ? _visitDetailsKey : null,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            context.mapText('Para minha visita', 'For my visit'),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+        ),
+        if (selected.isNotEmpty)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              context.mapText(
+                '${result.reportedPresent} de ${result.items.length} recursos com presença relatada',
+                '${result.reportedPresent} of ${result.items.length} features with reported presence',
+              ),
+              key: const ValueKey('personal-resource-match'),
+            ),
+          )
+        else
+          Text(
+            context.mapText(
+              'Escolha critérios para analisar esta visita.',
+              'Choose criteria to review this visit.',
+            ),
+          ),
+        if (result.essentialBarrier)
+          Text(
+            context.mapText(
+              'Há barreira relatada em recurso essencial.',
+              'A barrier is reported for an essential feature.',
+            ),
+          ),
+        if (result.needsConfirmation)
+          Text(
+            context.mapText(
+              'Há informações que precisam de confirmação antes da visita.',
+              'Some information needs confirmation before your visit.',
+            ),
+          ),
+        if (expanded && selected.isNotEmpty) ...[
+          if (widget.detailsFailed || widget.loadingDetails)
+            Text(
+              context.mapText(
+                'Análise baseada nos dados já recebidos, que podem estar desatualizados.',
+                'This analysis uses previously received data, which may be out of date.',
+              ),
+            ),
+          VisitCompatibilityDetails(
+            place: place,
+            result: result,
+            source: _visit?.$1,
+            onProjection: onProjection,
+            onChanged: onChanged,
+          ),
+        ],
+        TextButton(
+          key: const ValueKey('visit-edit-criteria'),
+          onPressed: _editVisit,
+          child: Text(context.mapText('Escolher critérios', 'Choose criteria')),
+        ),
+        if (selected.isNotEmpty && !expanded)
+          TextButton(
+            key: const ValueKey('visit-compatibility-details'),
+            onPressed: _showVisitDetails,
+            child: Text(
+              context.mapText('Ver compatibilidade', 'View compatibility'),
+            ),
+          ),
+      ],
+    );
   }
 
   @override
@@ -298,18 +433,6 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   widget.distanceLabel,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-              if ((widget.matchResources.isNotEmpty ||
-                  widget.preferredResources.isNotEmpty))
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    context.mapText(
-                      '${(widget.matchResources.isEmpty ? widget.preferredResources : widget.matchResources).where((id) => p.accessibility(id) == AccessibilityValue.available).length} de ${(widget.matchResources.isEmpty ? widget.preferredResources : widget.matchResources).length} recursos selecionados com presença relatada',
-                      '${(widget.matchResources.isEmpty ? widget.preferredResources : widget.matchResources).where((id) => p.accessibility(id) == AccessibilityValue.available).length} of ${(widget.matchResources.isEmpty ? widget.preferredResources : widget.matchResources).length} selected features with reported presence',
-                    ),
-                    key: const ValueKey('personal-resource-match'),
-                  ),
-                ),
               const SizedBox(height: 12),
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -391,6 +514,7 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   ),
                 ),
               if (!expanded) ...[
+                _visitSummary(context, p),
                 ResourceInformationList(
                   onProjection: widget.coordinator == null ? null : projection,
                   information: p.accessibilityInformation,
@@ -482,8 +606,23 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                       context.mapText('Recolher painel', 'Collapse panel'),
                     ),
                   ),
-                if (section == PlacePanelSection.accessibility)
+                if (section == PlacePanelSection.accessibility) ...[
+                  _visitSummary(
+                    context,
+                    p,
+                    onProjection: widget.coordinator == null
+                        ? null
+                        : projection,
+                    onChanged: () {
+                      final coordinator = widget.coordinator;
+                      if (mounted &&
+                          (coordinator == null || coordinator.owns(ticket))) {
+                        widget.onRetryDetails?.call();
+                      }
+                    },
+                  ),
                   _dimensionOverview(context, p),
+                ],
                 // Retain visited section states across tab changes and resizing. A section is
                 // fetched only on its first visit or an explicit revision invalidation.
                 for (final value in _visited)
