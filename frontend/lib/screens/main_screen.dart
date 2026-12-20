@@ -4077,10 +4077,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                     distanceLabel: _distanceLabelForLocal,
                                     preferredResources:
                                         _filterState.appliedPreferences,
-                                    matchResources: {
-                                      ..._filterState.filters.resources,
-                                      ..._filterState.appliedPreferences,
-                                    },
+                                    matchResources: _filterState.filters.resources,
                                     outsideResults: !_matchingLocals.any(
                                       (p) => p['id'] == _selectedPlaceId,
                                     ),
