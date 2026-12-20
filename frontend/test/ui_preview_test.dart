@@ -68,6 +68,7 @@ void main() {
                       : 'en',
                   dark: !entry.key.endsWith('light')))));
       await tester.pumpAndSettle();
+      if (Platform.environment['ACESSOJA_NO_CAPTURES'] == '1') continue;
       final boundary = boundaryKey.currentContext!.findRenderObject()!
           as RenderRepaintBoundary;
       await tester.runAsync(() async {
