@@ -646,7 +646,7 @@ void main() {
       );
       tester.view.viewInsets = const FakeViewPadding(bottom: 260);
       await tester.pumpAndSettle();
-      await tapVisible(tester, find.text('Filters'));
+      await tapVisible(tester, find.byKey(const ValueKey('open-discovery-filters')));
       await tester.scrollUntilVisible(
         find.widgetWithText(ElevatedButton, 'Apply filters'),
         250,

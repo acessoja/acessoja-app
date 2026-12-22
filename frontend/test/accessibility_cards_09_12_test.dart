@@ -1,3 +1,4 @@
+import 'filter_test_helpers.dart';
 import 'discovery_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -103,6 +104,7 @@ Widget harness(
   ),
 );
 Future<void> reveal(WidgetTester tester, Finder finder) async {
+  await openFilterControl(tester, finder);
   if (finder.evaluate().isEmpty) {
     final scrollable = find.byType(Scrollable).last;
     // A lazy list may have disposed a target above the current position.
@@ -811,10 +813,7 @@ void main() {
         tester,
         find.byKey(const ValueKey('filter-category-cafeteria')),
       );
-      await tap(
-        tester,
-        find.byKey(const ValueKey('filter-source-openstreetmap')),
-      );
+      expect(find.byKey(const ValueKey('filter-source-openstreetmap')), findsNothing);
       await tap(
         tester,
         find.byKey(const ValueKey('filter-resource-rampa_acesso')),
@@ -829,7 +828,7 @@ void main() {
       await tap(tester, find.byKey(const ValueKey('map-apply-filters')));
       expect(applied!.resources, {'rampa_acesso', 'banheiro_acessivel'});
       expect(applied!.categories, {'cafeteria'});
-      expect(applied!.sources, {PlaceSource.openstreetmap});
+      expect(applied!.sources, isEmpty);
     },
   );
   testWidgets(
@@ -846,8 +845,11 @@ void main() {
           ),
         ),
       );
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
+      await openFilterControl(tester, find.byKey(const ValueKey('filter-resource-mode')));
+      await tester.tap(find.byKey(const ValueKey('filter-resource-mode')));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
       expect(find.text('Priorizar'), findsOneWidget);
@@ -950,6 +952,7 @@ void main() {
       await openFilters(tester);
       AppHttp.clearSession();
       await tester.pumpAndSettle();
+      await openFilterControl(tester, find.byKey(const ValueKey('filter-resource-piso_tatil')));
       expect(
         tester
             .widget<CheckboxListTile>(
@@ -982,6 +985,7 @@ void main() {
       expect(find.textContaining('Não foi possível consultar'), findsWidgets);
       AppHttp.clearSession();
       await tester.pumpAndSettle();
+      await openFilterControl(tester, find.byKey(const ValueKey('filter-resource-piso_tatil')));
       await tap(tester, inSearch('use-accessibility-preferences'));
       expect(
         find.textContaining(

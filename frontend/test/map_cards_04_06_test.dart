@@ -1,3 +1,4 @@
+import 'filter_test_helpers.dart';
 import 'discovery_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -172,6 +173,7 @@ http.Response mapIndexResponse(List<Map<String, dynamic>> rows) =>
       headers: {'content-type': 'application/json', 'etag': '"fixture-v1"'},
     );
 Future<void> tapVisible(WidgetTester tester, Finder target) async {
+  await openFilterControl(tester, target);
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
   expect(target.hitTestable(), findsOneWidget);

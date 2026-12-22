@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -17,6 +18,7 @@ import 'package:flutter_application_1/widgets/accessibility_filter_panel.dart';
 import 'package:flutter_application_1/widgets/resource_information_list.dart';
 import 'package:flutter_application_1/widgets/map_place_preview.dart';
 import 'package:flutter_application_1/screens/login_screen.dart';
+
 import 'accessibility_cards_09_12_test.dart' as f;
 
 const ramp = 'rampa_acesso', toilet = 'banheiro_acessivel';
@@ -45,11 +47,9 @@ Map<String, dynamic> envelope([int id = 1]) => {
   ],
 };
 void main() {
-  final truth =
-      jsonDecode(
-            File('../locais/data/discovery_examples.json').readAsStringSync(),
-          )
-          as Map;
+  final truth = jsonDecode(
+    File('../locais/data/discovery_examples.json').readAsStringSync(),
+  ) as Map;
   for (final raw in truth['cases'] as List) {
     final c = raw as Map;
     test('T006 T008 T009 T010 T011 shared truth ${c['name']}', () {
@@ -110,37 +110,32 @@ void main() {
       expect(DiscoveryFilterState().applyPreferences([toilet]).score(p), 0);
     },
   );
-  test(
-    'T063 T064 unified controller requires restart after a changed or expired page',
-    () async {
-      var calls = 0;
-      AppHttp.client = MockClient(
-        (_) async => calls++ == 0
-            ? f.response({
-                ...envelope(),
-                'next':
-                    '/api/locais/descoberta/?paginated=true&page_size=20&ordering=name&cursor=valid',
-              })
-            : f.response({'code': 'discovery_changed'}, 409),
-      );
-      final controller = DiscoveryController();
-      addTearDown(controller.dispose);
-      controller.reset(DiscoveryQuery(unified: true));
-      await Future<void>.delayed(Duration.zero);
-      expect(controller.places.length, 1);
-      await controller.load();
-      expect(controller.restartRequired, isTrue);
-      expect(controller.places.length, 1);
-      await controller.load();
-      expect(calls, 2);
-    },
-  );
+  test('T063 T064 unified controller requires restart after a changed or expired page', () async {
+    var calls = 0;
+    AppHttp.client = MockClient(
+      (_) async => calls++ == 0
+          ? f.response({
+              ...envelope(),
+              'next': '/api/locais/descoberta/?paginated=true&page_size=20&ordering=name&cursor=valid',
+            })
+          : f.response({'code': 'discovery_changed'}, 409),
+    );
+    final controller = DiscoveryController();
+    addTearDown(controller.dispose);
+    controller.reset(DiscoveryQuery(unified: true));
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.places.length, 1);
+    await controller.load();
+    expect(controller.restartRequired, isTrue);
+    expect(controller.places.length, 1);
+    await controller.load();
+    expect(calls, 2);
+  });
   for (final mode in ResourceMode.values) {
     test('T013 empty manual selection is neutral in ${mode.name}', () {
       expect(
-        DiscoveryFilters(
-          resourceMode: mode,
-        ).matches(candidate('absence_reported', 'limited')),
+        DiscoveryFilters(resourceMode: mode)
+            .matches(candidate('absence_reported', 'limited')),
         isTrue,
       );
     });
@@ -188,9 +183,8 @@ void main() {
     'T021 T022 independent manual restriction and deduplicated priorities',
     () {
       final manual = DiscoveryFilters(resources: [ramp]);
-      final applied = DiscoveryFilterState(
-        filters: manual,
-      ).applyPreferences([ramp, toilet]);
+      final applied = DiscoveryFilterState(filters: manual)
+          .applyPreferences([ramp, toilet]);
       expect(applied.filters.resources, {ramp});
       expect(
         applied.matches(candidate('absence_reported', 'presence_reported')),
@@ -268,34 +262,31 @@ void main() {
     );
     expect(placeSubcategories['biblioteca']!['parent'], 'outros');
   });
-  test(
-    'T030 T075 private snapshot excluded from URL parameters and identity changes',
-    () {
-      final state = DiscoveryFilterState().applyPreferences([toilet]);
-      final query = DiscoveryQuery(state: state, unified: true);
-      expect(query.parameters.toString(), isNot(contains(toilet)));
-      expect(query.privateBody!['personalization']['resources'], [toilet]);
-      expect(
-        query.identity,
-        isNot(
-          DiscoveryQuery(
-            state: state.withPersonalMode(PersonalizationMode.all),
-            unified: true,
-          ).identity,
-        ),
-      );
-      expect(
+  test('T030 T075 private snapshot excluded from URL parameters and identity changes', () {
+    final state = DiscoveryFilterState().applyPreferences([toilet]);
+    final query = DiscoveryQuery(state: state, unified: true);
+    expect(query.parameters.toString(), isNot(contains(toilet)));
+    expect(query.privateBody!['personalization']['resources'], [toilet]);
+    expect(
+      query.identity,
+      isNot(
         DiscoveryQuery(
-          filters: DiscoveryFilters(
-            resources: [ramp],
-            resourceMode: ResourceMode.prioritize,
-            includeUnknown: true,
-          ),
-        ).parameters.containsKey('incluir_desconhecidos'),
-        isFalse,
-      );
-    },
-  );
+          state: state.withPersonalMode(PersonalizationMode.all),
+          unified: true,
+        ).identity,
+      ),
+    );
+    expect(
+      DiscoveryQuery(
+        filters: DiscoveryFilters(
+          resources: [ramp],
+          resourceMode: ResourceMode.prioritize,
+          includeUnknown: true,
+        ),
+      ).parameters.containsKey('incluir_desconhecidos'),
+      isFalse,
+    );
+  });
   test('T075 T078 private POST pages carry snapshot only in JSON', () async {
     final calls = <http.Request>[];
     AppHttp.client = MockClient((request) async {
@@ -595,6 +586,20 @@ void main() {
           ),
         ),
       );
+      if (find
+          .byKey(const ValueKey('category-picker-search'))
+          .evaluate()
+          .isEmpty) {
+        await f.tap(
+          tester,
+          find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                (w.data == 'Categoria do estabelecimento' ||
+                    w.data == 'Place category'),
+          ),
+        );
+      }
       await tester.enterText(
         find.byKey(const ValueKey('category-picker-search')),
         'clinica',
@@ -641,6 +646,21 @@ void main() {
           ),
         );
 
+        if (find
+            .byKey(const ValueKey('category-picker-search'))
+            .evaluate()
+            .isEmpty) {
+          await f.tap(
+            tester,
+            find.byWidgetPredicate(
+              (w) =>
+                  w is Text &&
+                  (w.data == 'Categoria do estabelecimento' ||
+                      w.data == 'Place category'),
+            ),
+          );
+        }
+
         await tester.enterText(
           find.byKey(const ValueKey('category-picker-search')),
           'xyz-nonexistent-qwerty',
@@ -662,6 +682,21 @@ void main() {
           findsNothing,
         );
         expect(applied, isNull);
+
+        if (find
+            .byKey(const ValueKey('category-picker-search'))
+            .evaluate()
+            .isEmpty) {
+          await f.tap(
+            tester,
+            find.byWidgetPredicate(
+              (w) =>
+                  w is Text &&
+                  (w.data == 'Categoria do estabelecimento' ||
+                      w.data == 'Place category'),
+            ),
+          );
+        }
 
         await tester.enterText(
           find.byKey(const ValueKey('category-picker-search')),
@@ -713,6 +748,20 @@ void main() {
         language: 'en',
       ),
     );
+    if (find
+        .byKey(const ValueKey('category-picker-search'))
+        .evaluate()
+        .isEmpty) {
+      await f.tap(
+        tester,
+        find.byWidgetPredicate(
+          (w) =>
+              w is Text &&
+              (w.data == 'Categoria do estabelecimento' ||
+                  w.data == 'Place category'),
+        ),
+      );
+    }
     await tester.enterText(
       find.byKey(const ValueKey('category-picker-search')),
       'xyz-nonexistent-qwerty',
@@ -739,6 +788,8 @@ void main() {
         ),
       ),
     );
+    await f.tap(tester, find.text('Acessibilidade'));
+    await f.tap(tester, find.text('Modo de acessibilidade'));
     await tester.tap(find.byKey(const ValueKey('filter-resource-mode')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Priorizar').last);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../l10n/accessibility_strings.dart';
 import '../l10n/strings.dart';
 import '../models/accessibility_catalog.dart';
@@ -6,17 +7,18 @@ import '../models/discovery_filters.dart';
 import '../models/map_place.dart';
 import '../models/place_category.dart';
 import '../models/place_subcategories.dart';
-import 'settings_page.dart';
 
 class AccessibilityFilterPanel extends StatefulWidget {
   final DiscoveryFilters initial;
   final void Function(DiscoveryFilters, Set<String>) onApply;
   final VoidCallback onCancel;
+  final DiscoveryFilterState? personalState;
   const AccessibilityFilterPanel({
     super.key,
     required this.initial,
     required this.onApply,
     required this.onCancel,
+    this.personalState,
   });
   @override
   State<AccessibilityFilterPanel> createState() =>
@@ -31,24 +33,34 @@ class _AccessibilityFilterPanelState extends State<AccessibilityFilterPanel> {
   @override
   void initState() {
     super.initState();
-    _draft = widget.initial;
+    _draft = widget.initial.copyWith(sources: const []);
   }
 
   String text(String pt, String en) => context.accessibilityText(pt, en);
 
+  String resourceGroup(AccessibilityResource resource) {
+    if (resource.id == 'banheiro_acessivel') return 'restroom';
+    if (resource.id == 'vagas_reservadas') return 'parking';
+    return resource.dimension;
+  }
+
+  String groupLabel(String group) => group == 'restroom'
+      ? text('Banheiros', 'Restrooms')
+      : group == 'parking'
+      ? text('Estacionamento', 'Parking')
+      : AccessibilityCatalog.dimensionLabel(context, group);
+
   bool _matchesCategory(MapEntry<String, PlaceCategoryVisual> entry) {
     if (_categorySearch.isEmpty ||
-        normalizePlaceText(
-          '${entry.value.portuguese} ${entry.value.english}',
-        ).contains(_categorySearch)) {
+        normalizePlaceText('${entry.value.portuguese} ${entry.value.english}')
+            .contains(_categorySearch)) {
       return true;
     }
     return placeSubcategories.values.any(
       (child) =>
           child['parent'] == entry.key &&
-          normalizePlaceText(
-            '${child['pt']} ${child['en']}',
-          ).contains(_categorySearch),
+          normalizePlaceText('${child['pt']} ${child['en']}')
+              .contains(_categorySearch),
     );
   }
 
@@ -75,90 +87,63 @@ class _AccessibilityFilterPanelState extends State<AccessibilityFilterPanel> {
           const SizedBox(height: 12),
           Text(
             text(
-              'Edite o rascunho. Aplicar confirma todas as alterações; Cancelar preserva a busca atual. Cada grupo combina com os demais.',
-              'Edit a draft. Apply confirms all changes; Cancel preserves the current search. Groups combine with each other.',
+              'Combine categoria, acessibilidade e ordenação.',
+              'Combine category, accessibility and ordering.',
             ),
           ),
           const SizedBox(height: 16),
-          DropdownButtonFormField<ResourceMode>(
-            key: const ValueKey('filter-resource-mode'),
-            initialValue: _draft.resourceMode,
-            isExpanded: true,
-            decoration: InputDecoration(
-              labelText: text('Recursos manuais', 'Manual features'),
-            ),
-            items: [
-              DropdownMenuItem(
-                value: ResourceMode.prioritize,
-                child: Text(text('Priorizar', 'Prioritize')),
-              ),
-              DropdownMenuItem(
-                value: ResourceMode.all,
-                child: Text(text('Todos', 'All')),
-              ),
-              DropdownMenuItem(
-                value: ResourceMode.any,
-                child: Text(text('Pelo menos um', 'At least one')),
-              ),
-            ],
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => _draft = _draft.copyWith(resourceMode: value));
-              }
-            },
-          ),
-          Text(
-            _draft.resourceMode == ResourceMode.prioritize
-                ? text(
-                    'Ordena por presença relatada sem excluir locais. Desconhecidos não somam correspondências.',
-                    'Orders by reported presence without excluding places. Unknown features add no matches.',
-                  )
-                : _draft.resourceMode == ResourceMode.all
-                ? text(
-                    'Exige todos os recursos manuais selecionados.',
-                    'Requires all selected manual features.',
-                  )
-                : text(
-                    'Exige pelo menos um recurso manual selecionado.',
-                    'Requires at least one selected manual feature.',
+          _FilterGroup(
+            title: text('Ordenação', 'Ordering'),
+            summary: _draft.ordering == 'name'
+                ? text('Nome', 'Name')
+                : _draft.ordering == 'rating'
+                ? text('Avaliações', 'Reviews')
+                : text('Proximidade', 'Proximity'),
+            children: [
+              DropdownButtonFormField<String>(
+                key: const ValueKey('filter-ordering'),
+                initialValue: _draft.ordering,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: text(
+                    'Desempate / ordenação',
+                    'Tie-break / ordering',
                   ),
-          ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<String>(
-            key: const ValueKey('filter-ordering'),
-            initialValue: _draft.ordering,
-            isExpanded: true,
-            decoration: InputDecoration(
-              labelText: text('Desempate / ordenação', 'Tie-break / ordering'),
-            ),
-            items: [
-              DropdownMenuItem(
-                value: 'proximity',
-                child: Text(text('Proximidade', 'Proximity')),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'proximity',
+                    child: Text(text('Proximidade', 'Proximity')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'name',
+                    child: Text(text('Nome', 'Name')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'rating',
+                    child: Text(text('Avaliações visíveis', 'Visible reviews')),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _draft = _draft.copyWith(ordering: value));
+                  }
+                },
               ),
-              DropdownMenuItem(
-                value: 'name',
-                child: Text(text('Nome', 'Name')),
-              ),
-              DropdownMenuItem(
-                value: 'rating',
-                child: Text(text('Avaliações visíveis', 'Visible reviews')),
+              Text(
+                text(
+                  'Sem origem válida, proximidade usa nome. Na priorização, o número de correspondências vem primeiro.',
+                  'Without a valid origin, proximity falls back to name. When prioritizing, match count comes first.',
+                ),
               ),
             ],
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => _draft = _draft.copyWith(ordering: value));
-              }
-            },
           ),
-          Text(
-            text(
-              'Sem origem válida, proximidade usa nome. Na priorização, o número de correspondências vem primeiro.',
-              'Without a valid origin, proximity falls back to name. When prioritizing, match count comes first.',
-            ),
-          ),
-          SettingsSection(
+          _FilterGroup(
             title: text('Categoria do estabelecimento', 'Place category'),
+            summary: text(
+              '${_draft.categories.length} selecionadas',
+              '${_draft.categories.length} selected',
+            ),
             children: [
               TextField(
                 key: const ValueKey('category-picker-search'),
@@ -271,97 +256,177 @@ class _AccessibilityFilterPanelState extends State<AccessibilityFilterPanel> {
                 Semantics(liveRegion: true, child: Text(_feedback!)),
             ],
           ),
-          SettingsSection(
-            title: text('Origem dos dados', 'Data source'),
+          _FilterGroup(
+            title: context.l10n.accessibility,
+            key: const ValueKey('filter-group-accessibility'),
+            summary: text(
+              '${_draft.resources.length} selecionados',
+              '${_draft.resources.length} selected',
+            ),
             children: [
-              for (final source in PlaceSource.values)
-                CheckboxListTile(
-                  key: ValueKey('filter-source-${source.name}'),
-                  title: Text(
-                    source == PlaceSource.acessoja
-                        ? 'AcessoJá'
-                        : 'OpenStreetMap',
-                  ),
-                  subtitle: Text(
-                    text(
-                      'Locais associados pertencem às duas origens.',
-                      'Linked places belong to both sources.',
+              _FilterGroup(
+                title: text('Modo de acessibilidade', 'Accessibility matching'),
+                children: [
+                  DropdownButtonFormField<ResourceMode>(
+                    key: const ValueKey('filter-resource-mode'),
+                    initialValue: _draft.resourceMode,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: text('Recursos manuais', 'Manual features'),
                     ),
+                    items: [
+                      DropdownMenuItem(
+                        value: ResourceMode.prioritize,
+                        child: Text(text('Priorizar', 'Prioritize')),
+                      ),
+                      DropdownMenuItem(
+                        value: ResourceMode.all,
+                        child: Text(text('Todos', 'All')),
+                      ),
+                      DropdownMenuItem(
+                        value: ResourceMode.any,
+                        child: Text(text('Pelo menos um', 'At least one')),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) {
+                        setState(
+                          () => _draft = _draft.copyWith(resourceMode: value),
+                        );
+                      }
+                    },
                   ),
-                  value: _draft.sources.contains(source),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  onChanged: (value) => setState(() {
-                    final selected = {..._draft.sources};
-                    if (value == true) {
-                      selected.add(source);
-                    } else {
-                      selected.remove(source);
-                    }
-                    _draft = _draft.copyWith(sources: selected);
-                  }),
+                  Text(
+                    _draft.resourceMode == ResourceMode.prioritize
+                        ? text(
+                            'Ordena por presença relatada sem excluir locais. Desconhecidos não somam correspondências.',
+                            'Orders by reported presence without excluding places. Unknown features add no matches.',
+                          )
+                        : _draft.resourceMode == ResourceMode.all
+                        ? text(
+                            'Exige todos os recursos manuais selecionados.',
+                            'Requires all selected manual features.',
+                          )
+                        : text(
+                            'Exige pelo menos um recurso manual selecionado.',
+                            'Requires at least one selected manual feature.',
+                          ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+              ),
+              Semantics(
+                header: true,
+                child: Text(
+                  context.l10n.accessibility,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              for (final group
+                  in AccessibilityCatalog.resources.map(resourceGroup).toSet())
+                _FilterGroup(
+                  title: groupLabel(group),
+                  key: ValueKey('filter-group-$group'),
+                  summary: text(
+                    '${_draft.resources.where((id) => resourceGroup(AccessibilityCatalog.find(id)!) == group).length} selecionados',
+                    '${_draft.resources.where((id) => resourceGroup(AccessibilityCatalog.find(id)!) == group).length} selected',
+                  ),
+                  children: [
+                    for (final resource in AccessibilityCatalog.resources.where(
+                      (item) => resourceGroup(item) == group,
+                    ))
+                      CheckboxListTile(
+                        key: ValueKey('filter-resource-${resource.id}'),
+                        title: Text(resource.name(context)),
+                        selected: _draft.resources.contains(resource.id),
+                        selectedTileColor: Theme.of(context)
+                            .colorScheme
+                            .primaryContainer,
+                        secondary: Tooltip(
+                          message: resource.description(context),
+                          triggerMode: TooltipTriggerMode.tap,
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Icon(Icons.info_outline),
+                          ),
+                        ),
+                        value: _draft.resources.contains(resource.id),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        onChanged: (value) => setState(() {
+                          final selected = {..._draft.resources};
+                          _touched.add(resource.id);
+                          if (value == true) {
+                            selected.add(resource.id);
+                          } else {
+                            selected.remove(resource.id);
+                          }
+                          _draft = _draft.copyWith(resources: selected);
+                        }),
+                      ),
+                  ],
+                ),
+              if (_draft.resourceMode != ResourceMode.prioritize)
+                _FilterGroup(
+                  title: text(
+                    'Informações incompletas',
+                    'Incomplete information',
+                  ),
+                  children: [
+                    CheckboxListTile(
+                      key: const ValueKey('filter-include-unknown'),
+                      value: _draft.includeUnknown,
+                      title: Text(
+                        text(
+                          'Incluir locais com informações incompletas',
+                          'Include places with incomplete information',
+                        ),
+                      ),
+                      subtitle: Text(
+                        text(
+                          'Permite unknown; ausência, divergência e acesso parcial não passam por esse opt-in.',
+                          'Allows unknown; absence, conflicting reports and partial access do not pass this opt-in.',
+                        ),
+                      ),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      onChanged: (value) => setState(
+                        () => _draft = _draft.copyWith(
+                          includeUnknown: value == true,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
             ],
           ),
-          Semantics(
-            header: true,
-            child: Text(
-              context.l10n.accessibility,
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-          ),
-          for (final group in AccessibilityCatalog.dimensions.keys.cast<String>())
-            SettingsSection(
-              title: AccessibilityCatalog.dimensionLabel(context, group),
+          if (widget.personalState?.personalized == true)
+            _FilterGroup(
+              title: text('Preferências pessoais', 'Personal preferences'),
+              summary: text(
+                '${widget.personalState!.appliedPreferences.length} selecionadas',
+                '${widget.personalState!.appliedPreferences.length} selected',
+              ),
               children: [
-                for (final resource in AccessibilityCatalog.resources.where(
-                  (item) => item.dimension == group,
-                ))
-                  CheckboxListTile(
-                    key: ValueKey('filter-resource-${resource.id}'),
-                    title: Text(resource.name(context)),
-                    subtitle: Text(resource.description(context)),
-                    value: _draft.resources.contains(resource.id),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    onChanged: (value) => setState(() {
-                      final selected = {..._draft.resources};
-                      _touched.add(resource.id);
-                      if (value == true) {
-                        selected.add(resource.id);
-                      } else {
-                        selected.remove(resource.id);
-                      }
-                      _draft = _draft.copyWith(resources: selected);
-                    }),
+                for (final id in widget.personalState!.appliedPreferences)
+                  ListTile(
+                    leading: const Icon(Icons.check_circle_outline),
+                    title: Text(AccessibilityCatalog.find(id)!.name(context)),
                   ),
-              ],
-            ),
-          if (_draft.resourceMode != ResourceMode.prioritize)
-            SettingsSection(
-              title: text('Informações incompletas', 'Incomplete information'),
-              children: [
-                CheckboxListTile(
-                  key: const ValueKey('filter-include-unknown'),
-                  value: _draft.includeUnknown,
-                  title: Text(
-                    text(
-                      'Incluir locais com informações incompletas',
-                      'Include places with incomplete information',
-                    ),
-                  ),
-                  subtitle: Text(
-                    text(
-                      'Permite unknown; ausência, divergência e acesso parcial não passam por esse opt-in.',
-                      'Allows unknown; absence, conflicting reports and partial access do not pass this opt-in.',
-                    ),
-                  ),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  onChanged: (value) => setState(
-                    () =>
-                        _draft = _draft.copyWith(includeUnknown: value == true),
+                Text(
+                  text(
+                    'A seleção pessoal permanece independente dos filtros manuais.',
+                    'Personal selection remains independent from manual filters.',
                   ),
                 ),
               ],
             ),
+          TextButton(
+            key: const ValueKey('filter-clear'),
+            child: Text(text('Limpar filtros', 'Clear filters')),
+            onPressed: () => setState(() {
+              _touched.addAll(_draft.resources);
+              _draft = DiscoveryFilters();
+            }),
+          ),
           ElevatedButton(
             key: const ValueKey('map-apply-filters'),
             onPressed: () => widget.onApply(_draft, Set.unmodifiable(_touched)),
@@ -374,6 +439,39 @@ class _AccessibilityFilterPanelState extends State<AccessibilityFilterPanel> {
           ),
         ],
       ),
+    ),
+  );
+}
+
+class _FilterGroup extends StatelessWidget {
+  const _FilterGroup({
+    super.key,
+    required this.title,
+    required this.children,
+    this.summary,
+  });
+  final String title;
+  final String? summary;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Card(
+    clipBehavior: Clip.antiAlias,
+    child: ExpansionTile(
+      leading: Icon(
+        title == context.l10n.accessibility
+            ? Icons.accessible_forward
+            : title.contains('ategor')
+            ? Icons.storefront
+            : title.contains('rden')
+            ? Icons.swap_vert
+            : Icons.tune,
+        color: Theme.of(context).colorScheme.primary,
+      ),
+      title: Text(title),
+      subtitle: summary == null ? null : Text(summary!),
+      childrenPadding: const EdgeInsets.all(12),
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
     ),
   );
 }
