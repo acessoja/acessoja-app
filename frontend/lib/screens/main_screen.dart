@@ -2196,7 +2196,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                   _hasLocation
                                       ? _currentAddress
                                       : context.mapText(
-                                          'LocalizaÃƒÂ§ÃƒÂ£o indisponÃƒÂ­vel',
+                                          'Localização indisponível',
                                           'Location unavailable',
                                         ),
                                   maxLines: 2,
@@ -2217,9 +2217,10 @@ class _MainScreenState extends SafeState<MainScreen>
                             textInputAction: TextInputAction.search,
                             decoration: InputDecoration(
                               hintText: context.l10n.destinationHint,
-                              prefixIcon: Icon(
-                                Icons.search,
-                                color: colors.primary,
+                              prefixIcon: IconButton(
+                                tooltip: context.mapText('Pesquisar', 'Search'),
+                                onPressed: () => _fetchEstablishments(),
+                                icon: Icon(Icons.search, color: colors.primary),
                               ),
                               suffixIcon: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -2242,7 +2243,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                             icon: const Icon(Icons.close),
                                           ),
                                   ),
-                                  TextButton.icon(
+                                  IconButton(
                                     key: const ValueKey(
                                       'open-discovery-filters',
                                     ),
@@ -2252,8 +2253,11 @@ class _MainScreenState extends SafeState<MainScreen>
                                         () => sheetView = 'filters',
                                       );
                                     },
-                                    icon: const Icon(Icons.tune, size: 20),
-                                    label: Text(context.l10n.filters),
+                                    icon: Badge(
+                                      isLabelVisible: _filterState.filters.active || _filterState.personalized,
+                                      child: const Icon(Icons.tune, size: 20),
+                                    ),
+                                    tooltip: context.l10n.filters,
                                   ),
                                 ],
                               ),
@@ -2299,7 +2303,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                     Expanded(
                                       child: Text(
                                         context.mapText(
-                                          'Mostrando a ÃƒÂ¡rea visÃƒÂ­vel do mapa',
+                                          'Mostrando a área visível do mapa',
                                           'Showing the visible map area',
                                         ),
                                         style: TextStyle(
@@ -2367,7 +2371,9 @@ class _MainScreenState extends SafeState<MainScreen>
                                     vertical: AppSpacing.md,
                                   ),
                                   child: Text(
-                                    context.l10n.noResults,
+                                    _localsLoadFailed
+                                        ? context.mapText('Não foi possível carregar os locais. Tente novamente.', 'Could not load places. Try again.')
+                                        : context.l10n.noResults,
                                     style: TextStyle(
                                       color: colors.muted,
                                       fontWeight: FontWeight.w600,
@@ -2407,10 +2413,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                     child: ListView.separated(
                                       shrinkWrap: true,
                                       itemCount: list.length,
-                                      separatorBuilder: (_, index) => Divider(
-                                        height: 1,
-                                        color: colors.border,
-                                      ),
+                                      separatorBuilder: (_, index) => const SizedBox(height: 10),
                                       itemBuilder: (context, index) {
                                         final local = list[index];
                                         final external =
@@ -2438,8 +2441,14 @@ class _MainScreenState extends SafeState<MainScreen>
                                                 ).scale(AppTypography.caption) >
                                                 AppTypography.caption * 1.3;
                                         return Material(
-                                          color: Colors.transparent,
+                                          color: colors.surfaceElevated,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(16),
+                                            side: BorderSide(color: colors.border),
+                                          ),
+                                          clipBehavior: Clip.antiAlias,
                                           child: ListTile(
+                                            minVerticalPadding: 16,
                                             leading: CircleAvatar(
                                               backgroundColor:
                                                   colors.primarySoft,
@@ -2464,12 +2473,12 @@ class _MainScreenState extends SafeState<MainScreen>
                                                     ),
                                                     if (address.isNotEmpty)
                                                       address,
-                                                  ].join(' Ã‚Â· ') +
+                                                  ].join(' · ') +
                                                   (external
                                                       ? '\n${context.mapText('Fonte: OpenStreetMap', 'Source: OpenStreetMap')}'
                                                       : '') +
                                                   (missing.isNotEmpty
-                                                      ? '\n${context.accessibilityText('InformaÃƒÂ§ÃƒÂµes incompletas: ', 'Incomplete information: ')}'
+                                                      ? '\n${context.accessibilityText('Informações incompletas: ', 'Incomplete information: ')}'
                                                             '${missing.map(context.featureLabel).join(', ')}'
                                                       : '') +
                                                   (inlineDistance &&
@@ -2538,7 +2547,7 @@ class _MainScreenState extends SafeState<MainScreen>
                           // Alternativas quando o local nÃƒÂ£o aparece na lista.
                           Text(
                             context.mapText(
-                              'NÃƒÂ£o encontrou o local?',
+                              'Não encontrou o local?',
                               'Can\'t find the place?',
                             ),
                             style: TextStyle(
@@ -2562,23 +2571,6 @@ class _MainScreenState extends SafeState<MainScreen>
                             onTap: () {
                               Navigator.pop(context);
                               _choosePoint();
-                            },
-                          ),
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(
-                              Icons.add_business_outlined,
-                              color: colors.primary,
-                            ),
-                            title: Text(
-                              context.mapText(
-                                'Cadastrar local',
-                                'Register place',
-                              ),
-                            ),
-                            onTap: () {
-                              Navigator.pop(context);
-                              _manualRegister();
                             },
                           ),
                           // Contagens, fontes e estado da fonte externa ficam
@@ -2613,43 +2605,6 @@ class _MainScreenState extends SafeState<MainScreen>
                             color: colors.border,
                           ),
                           const SizedBox(height: 16),
-                          // BotÃƒÂ£o Confirmar (estilo azul e centralizado)
-                          Center(
-                            child: SizedBox(
-                              width: 220,
-                              height: 48,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: colors.primary,
-                                  foregroundColor: colors.onPrimary,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(24),
-                                  ),
-                                  elevation: 0,
-                                ),
-                                onPressed: () {
-                                  final destText = destinationController.text
-                                      .trim();
-                                  if (destText.isEmpty) {
-                                    _showErrorSnackBar(
-                                      context.l10n.selectDestination,
-                                    );
-                                    return;
-                                  }
-                                  Navigator.pop(context);
-
-                                  _searchAndRoute(destText);
-                                },
-                                child: const Text(
-                                  'Pesquisar',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
                         ],
                       ),
                     ),
@@ -2692,6 +2647,7 @@ class _MainScreenState extends SafeState<MainScreen>
                             'filter-draft-${AppHttp.sessionRevision.value}-$_activeUserName',
                           ),
                           initial: _filterState.filters,
+                          personalState: _filterState,
                           onCancel: () =>
                               sheetSetState(() => sheetView = 'route'),
                           onApply: (filters, touched) {

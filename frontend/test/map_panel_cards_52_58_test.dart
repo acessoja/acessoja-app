@@ -228,10 +228,10 @@ void main() {
       final center = map.camera.center, zoom = map.camera.zoom;
       await tester.tap(find.byKey(const ValueKey('map-open-search')));
       await tester.pumpAndSettle();
-      await fixture.tapVisible(tester, find.text('Filtros'));
+      await fixture.tapVisible(tester, find.byKey(const ValueKey('open-discovery-filters')));
       await fixture.tapVisible(
         tester,
-        find.byKey(const ValueKey('filter-source-openstreetmap')),
+        find.byKey(const ValueKey('filter-category-cafeteria')),
       );
       await fixture.tapVisible(tester, find.text('Filtrar'));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);

@@ -1,3 +1,4 @@
+import 'filter_test_helpers.dart';
 import 'discovery_fixture.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:flutter_application_1/screens/review_editor_screen.dart';
@@ -481,7 +482,7 @@ void main() {
     expect(find.byType(MapSearchSheet), findsNothing);
 
     await openSearch(tester);
-    await tester.tap(find.text('Filtros'));
+    await tester.tap(find.byKey(const ValueKey('open-discovery-filters')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('map-search-close')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('map-search-close')));
@@ -531,36 +532,29 @@ void main() {
     },
   );
 
-  testWidgets('filtro por origem mostra somente locais externos', (
-    tester,
-  ) async {
+  testWidgets('discovery keeps both sources and exposes no public source selector', (tester) async {
     mockApi();
     await pumpMap(tester);
     await openSearch(tester);
-    await tester.tap(find.text('Filtros'));
+    await tester.tap(find.byKey(const ValueKey('open-discovery-filters')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('filter-source-openstreetmap')),
-    );
-    await tester.tap(find.byKey(const ValueKey('filter-source-openstreetmap')));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Filtrar'));
-    await tester.tap(find.text('Filtrar'));
+    expect(find.byKey(const ValueKey('filter-source-openstreetmap')), findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('map-apply-filters')));
+    await tester.tap(find.byKey(const ValueKey('map-apply-filters')));
     await tester.pumpAndSettle();
     expect(searchResult('Café Externo'), findsOneWidget);
-    expect(searchResult('Biblioteca Interna'), findsNothing);
-    expect(find.byKey(const ValueKey('map-place-osm:way:7')), findsOneWidget);
-    expect(find.byKey(const ValueKey('map-place-acessoja:7')), findsNothing);
+    expect(searchResult('Biblioteca Interna'), findsOneWidget);
+    expect(requests.where((r) => r.url.queryParameters.containsKey('origens')), isEmpty);
   });
-
   testWidgets(
     'filtro por categoria usa a base consolidada sem enviar critérios pessoais à fonte externa',
     (tester) async {
       mockApi();
       await pumpMap(tester);
       await openSearch(tester);
-      await tester.tap(find.text('Filtros'));
+      await tester.tap(find.byKey(const ValueKey('open-discovery-filters')));
       await tester.pumpAndSettle();
+      await openFilterControl(tester, find.byKey(const ValueKey('filter-category-cafeteria')));
       await tester.ensureVisible(
         find.byKey(const ValueKey('filter-category-cafeteria')),
       );
@@ -588,9 +582,10 @@ void main() {
       mockApi();
       await pumpMap(tester);
       await openSearch(tester);
-      await tester.tap(find.text('Filtros'));
+      await tester.tap(find.byKey(const ValueKey('open-discovery-filters')));
       await tester.pumpAndSettle();
       final ramp = find.byKey(const ValueKey('filter-resource-rampa_acesso'));
+      await openFilterControl(tester, ramp);
       await tester.ensureVisible(ramp);
       await tester.tap(ramp);
       await tester.ensureVisible(find.text('Filtrar'));

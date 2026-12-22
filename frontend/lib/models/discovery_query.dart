@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:latlong2/latlong.dart';
 
 import 'map_place.dart';
@@ -51,7 +52,7 @@ class DiscoveryQuery {
       'subcategorias': (filters.subcategories.toList()..sort()).join(','),
     if (filters.categories.isNotEmpty)
       'categorias': (filters.categories.toList()..sort()).join(','),
-    if (filters.sources.isNotEmpty)
+    if (!unified && filters.sources.isNotEmpty)
       'origens': (filters.sources.map((s) => s.name).toList()..sort()).join(
         ',',
       ),

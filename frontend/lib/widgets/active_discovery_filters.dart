@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../l10n/accessibility_strings.dart';
 import '../models/accessibility_catalog.dart';
 import '../models/discovery_filters.dart';
@@ -242,7 +243,7 @@ class ActiveDiscoveryFilters extends StatelessWidget {
               runSpacing: 4,
               children: [
                 // Mesmo peso visual das outras ações desta linha.
-                TextButton.icon(
+                OutlinedButton.icon(
                   key: const ValueKey('use-accessibility-preferences'),
                   onPressed: loading ? null : onUsePreferences,
                   icon: const Icon(Icons.accessibility_new, size: 20),
@@ -285,7 +286,7 @@ class ActiveDiscoveryFilters extends StatelessWidget {
                       ),
                     ),
                   ),
-                TextButton.icon(
+                OutlinedButton.icon(
                   key: const ValueKey('configure-accessibility-preferences'),
                   onPressed: onConfigure,
                   icon: const Icon(Icons.settings_outlined, size: 20),
