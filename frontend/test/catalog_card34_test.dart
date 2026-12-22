@@ -16,6 +16,7 @@ import 'package:flutter_application_1/services/discovery_controller.dart';
 import 'package:flutter_application_1/services/place_preview_controller.dart';
 import 'package:flutter_application_1/services/places_service.dart';
 import 'package:flutter_application_1/screens/explorar_screen.dart';
+import 'package:flutter_application_1/widgets/local_card.dart';
 import 'package:flutter_application_1/services/favorites_controller.dart';
 import 'package:flutter_application_1/widgets/favorites_scope.dart';
 import 'package:flutter_application_1/widgets/favorite_button.dart';
@@ -529,17 +530,16 @@ void main() {
     },
   );
   testWidgets(
-    'Explore catalog remains reachable with 200 percent text on narrow view',
+    'Explore unified results remain reachable with 200 percent text on narrow view',
     (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       AppHttp.client = MockClient(
-        (request) async => fixture.jsonResponse(
-          request.url.path == '/api/locais/catalogo/'
-              ? envelope([row(1)])
-              : {'count': 0, 'next': null, 'results': []},
+        (request) async => asDiscoveryResponse(
+          request,
+          fixture.jsonResponse({'count': 1, 'next': null, 'results': [row(1)]}),
         ),
       );
       await tester.pumpWidget(
@@ -555,11 +555,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Catálogo 1'),
+        find.byType(LocalCard),
         250,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Catálogo 1'), findsOneWidget);
+      expect(find.byType(LocalCard), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

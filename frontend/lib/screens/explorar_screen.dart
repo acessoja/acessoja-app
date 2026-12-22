@@ -17,14 +17,7 @@ import '../widgets/accessibility_filter_panel.dart';
 import '../navigation.dart';
 import 'place_detail_screen.dart';
 import 'manual_registration_screen.dart';
-import 'map_place_details_screen.dart';
-import 'review_editor_screen.dart';
-import 'place_reviews_screen.dart';
-import '../models/map_place.dart';
-import '../services/places_service.dart';
 import '../services/review_changes.dart';
-import '../widgets/catalog_status.dart';
-import '../widgets/external_place_registration.dart';
 
 class ExplorarScreen extends StatefulWidget {
   final String userName;
@@ -46,8 +39,8 @@ class ExplorarScreen extends StatefulWidget {
 
 class _ExplorarScreenState extends State<ExplorarScreen> {
   final _data = DiscoveryController();
-  final _catalog = DiscoveryController(catalog: true);
-  bool _openingCatalog = false;
+  // Explorar consumes the server's unified internal+catalog result so a
+  // linked OSM record cannot be rendered again in a separate list.
   final _text = TextEditingController();
   DiscoveryFilters _filters = DiscoveryFilters();
   String _ordering = 'proximity', _identity = '';
@@ -60,7 +53,6 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
   void initState() {
     super.initState();
     _data.addListener(_changed);
-    _catalog.addListener(_changed);
     reviewChanges.addListener(_reviewsChanged);
     AppHttp.sessionRevision.addListener(_sessionChanged);
   }
@@ -91,98 +83,9 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
       filters: _filters,
       ordering: _ordering,
       origin: _origin,
+      unified: true,
     );
     _data.reset(query, debounce: debounce);
-    _catalog.reset(query, debounce: debounce);
-  }
-
-  Future<void> _catalogDetail(MapPlace selected) async {
-    if (_openingCatalog) {
-      return;
-    }
-    final session = AppHttp.sessionRevision.value;
-    setState(() => _openingCatalog = true);
-    try {
-      final record = await const PlacesService().fetchCatalogPlace(
-        selected.catalogId!,
-      );
-      if (!mounted || session != AppHttp.sessionRevision.value) {
-        return;
-      }
-      var model = MapPlace.external(record);
-      final action = await Navigator.push<String>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => MapPlaceDetailsScreen(
-            place: model.toMap(),
-            distanceLabel: placeDistanceLabel(
-              context,
-              model,
-              fallback: _origin,
-            ),
-            canReview: model.internalId != null,
-            onRouteRequested: widget.onRouteRequested == null
-                ? null
-                : (request) => widget.onRouteRequested!(
-                    request.through(RouteEntrySource.explore),
-                  ),
-            onPlaceChanged: (place) => model = place,
-          ),
-        ),
-      );
-      if (!mounted || session != AppHttp.sessionRevision.value) {
-        return;
-      }
-      if (action == 'route') {
-        Navigator.pop(context, model.toMap());
-        return;
-      }
-      if (action == 'evaluate') {
-        final local = model.internalId != null
-            ? model.linkedLocal
-            : await showDialog<Map<String, dynamic>>(
-                context: context,
-                builder: (_) => ExternalPlaceRegistration(
-                  place: model.toMap(),
-                  userName: widget.userName,
-                ),
-              );
-        if (mounted && local != null) {
-          await Navigator.push<void>(
-            context,
-            MaterialPageRoute(builder: (_) => ReviewEditorScreen(place: local)),
-          );
-        }
-      }
-      if (action == 'reviews' && model.internalId != null && mounted) {
-        await Navigator.push<void>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => PlaceReviewsScreen(place: model.linkedLocal),
-          ),
-        );
-      }
-      if (mounted) {
-        _query();
-      }
-    } catch (_) {
-      if (mounted && session == AppHttp.sessionRevision.value) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.mapText(
-                'Não foi possível abrir o catálogo. Tente novamente.',
-                'Could not open catalog. Please retry.',
-              ),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _openingCatalog = false);
-      }
-    }
   }
 
   @override
@@ -271,8 +174,6 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
     AppHttp.sessionRevision.removeListener(_sessionChanged);
     _data.removeListener(_changed);
     _data.dispose();
-    _catalog.removeListener(_changed);
-    _catalog.dispose();
     reviewChanges.removeListener(_reviewsChanged);
     _text.dispose();
     super.dispose();
@@ -431,28 +332,6 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
                         context.mapText('Fim dos resultados', 'End of results'),
                         textAlign: TextAlign.center,
                       ),
-              ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: CatalogStatus(controller: _catalog),
-            ),
-            if (_openingCatalog) const LinearProgressIndicator(),
-            for (final model in _catalog.places)
-              LocalCard(
-                place: model.toMap(),
-                distanceLabel: placeDistanceLabel(
-                  context,
-                  model,
-                  fallback: _origin,
-                  unit: widget.unidadeDistancia,
-                ),
-                displayNameBuilder: (name) => name,
-                onRoutePressed: model.hasCoordinates
-                    ? () => Navigator.pop(context, model.toMap())
-                    : null,
-                onDetailsPressed: _openingCatalog
-                    ? null
-                    : () => _catalogDetail(model),
               ),
           ],
         ),
