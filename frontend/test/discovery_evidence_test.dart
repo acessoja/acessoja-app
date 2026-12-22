@@ -146,7 +146,8 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      await fixture.tap(tester, find.text('Pesquisar').last);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
       expect(geocodes, 1);
       expect(find.text('Café fictício em Lisboa'), findsOneWidget);
       await capture('02_busca_distante');

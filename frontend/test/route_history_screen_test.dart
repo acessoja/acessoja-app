@@ -1,3 +1,4 @@
+import 'filter_test_helpers.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -31,6 +32,7 @@ Widget historyHarness(Widget child,
                 child: widget!),
             home: child));
 Future<void> revealHistory(WidgetTester tester, Finder target) async {
+  await openFilterControl(tester, target);
   if (target.evaluate().isEmpty) {
     final scrollable = find.byType(Scrollable).first;
     tester.state<ScrollableState>(scrollable).position.jumpTo(0);
