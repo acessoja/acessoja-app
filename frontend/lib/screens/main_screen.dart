@@ -873,9 +873,8 @@ class _MainScreenState extends SafeState<MainScreen>
             return rating;
           }
         }
-        final name = normalizePlaceText(
-          a.name,
-        ).compareTo(normalizePlaceText(b.name));
+        final name = normalizePlaceText(a.name)
+            .compareTo(normalizePlaceText(b.name));
         return name != 0 ? name : a.id.compareTo(b.id);
       });
     }
@@ -2079,9 +2078,8 @@ class _MainScreenState extends SafeState<MainScreen>
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _openSearchBottomSheet(BuildContext context) {
@@ -2159,9 +2157,9 @@ class _MainScreenState extends SafeState<MainScreen>
                                       'Pesquisar locais',
                                       'Search places',
                                     ),
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleLarge,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge,
                                   ),
                                 ),
                               ),
@@ -2254,7 +2252,9 @@ class _MainScreenState extends SafeState<MainScreen>
                                       );
                                     },
                                     icon: Badge(
-                                      isLabelVisible: _filterState.filters.active || _filterState.personalized,
+                                      isLabelVisible:
+                                          _filterState.filters.active ||
+                                          _filterState.personalized,
                                       child: const Icon(Icons.tune, size: 20),
                                     ),
                                     tooltip: context.l10n.filters,
@@ -2372,7 +2372,10 @@ class _MainScreenState extends SafeState<MainScreen>
                                   ),
                                   child: Text(
                                     _localsLoadFailed
-                                        ? context.mapText('Não foi possível carregar os locais. Tente novamente.', 'Could not load places. Try again.')
+                                        ? context.mapText(
+                                            'Não foi possível carregar os locais. Tente novamente.',
+                                            'Could not load places. Try again.',
+                                          )
                                         : context.l10n.noResults,
                                     style: TextStyle(
                                       color: colors.muted,
@@ -2413,7 +2416,8 @@ class _MainScreenState extends SafeState<MainScreen>
                                     child: ListView.separated(
                                       shrinkWrap: true,
                                       itemCount: list.length,
-                                      separatorBuilder: (_, index) => const SizedBox(height: 10),
+                                      separatorBuilder: (_, index) =>
+                                          const SizedBox(height: 10),
                                       itemBuilder: (context, index) {
                                         final local = list[index];
                                         final external =
@@ -2443,8 +2447,12 @@ class _MainScreenState extends SafeState<MainScreen>
                                         return Material(
                                           color: colors.surfaceElevated,
                                           shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(16),
-                                            side: BorderSide(color: colors.border),
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
+                                            side: BorderSide(
+                                              color: colors.border,
+                                            ),
                                           ),
                                           clipBehavior: Clip.antiAlias,
                                           child: ListTile(
@@ -3036,6 +3044,69 @@ class _MainScreenState extends SafeState<MainScreen>
         unit: _unidadeDistancia,
       );
 
+  Future<void> _presentSuggestedPlace(Map<String, dynamic> value) async {
+    final account = AppHttp.sessionRevision.value;
+    final previous = _preview.capture();
+    final previousPlace = _preview.place;
+    await _preview.select(
+      value['source'] == 'openstreetmap'
+          ? MapPlace.external(value)
+          : MapPlace.internal(value),
+      entryOrigin: 'suggestions',
+    );
+    if (!mounted ||
+        account != AppHttp.sessionRevision.value ||
+        _preview.place?.hasCoordinates != true) {
+      return;
+    }
+    _preview.expand();
+    final place = _preview.place!;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (mapContext) => MapPointPicker(
+          initial: LatLng(place.latitude!, place.longitude!),
+          selectedPlaceName: place.name,
+          tileProvider: widget.tileProvider,
+          panelBuilder: (_) => AnimatedBuilder(
+            animation: _preview,
+            builder: (_, child) => PersistentPlacePanel(
+              controller: _preview,
+              distanceLabel: _distanceLabelForLocal,
+              preferredResources: _filterState.appliedPreferences,
+              matchResources: _filterState.filters.resources,
+              onGeometry: (_) {},
+              onClose: () => Navigator.pop(mapContext),
+              onAction: (action) {
+                if (account != AppHttp.sessionRevision.value) return;
+                if (action == 'route') {
+                  _presentRouteRequest(
+                    PlaceRouteRequest(place.toMap())
+                        .through(RouteEntrySource.suggestions),
+                  );
+                } else {
+                  _placePanelAction(action);
+                }
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted && account == AppHttp.sessionRevision.value) {
+      if (previous != null && previousPlace != null) {
+        await _preview.select(previousPlace, entryOrigin: previous.origin);
+        if (!mounted || account != AppHttp.sessionRevision.value) return;
+        _preview.level = previous.level;
+        _preview.section = previous.section;
+        _preview.rememberOffset(previous.offset);
+        setState(() {});
+      } else {
+        _preview.close();
+      }
+    }
+  }
+
   Future<void> _openLocalPreview(
     Map<String, dynamic> local, {
     String origin = 'map',
@@ -3247,9 +3318,8 @@ class _MainScreenState extends SafeState<MainScreen>
         .toDouble();
 
     final searchText = context.l10n.mapSearchAction;
-    final searchStyle = Theme.of(
-      context,
-    ).textTheme.bodyMedium!.copyWith(fontSize: 15, color: colors.muted);
+    final searchStyle = Theme.of(context).textTheme.bodyMedium!
+        .copyWith(fontSize: 15, color: colors.muted);
     final searchMeasure =
         TextPainter(
           text: TextSpan(text: searchText, style: searchStyle),
@@ -3457,8 +3527,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                     mapController: _mapController,
                                     options: MapOptions(
                                       backgroundColor: colors.pageBackground,
-                                      initialCenter:
-                                          _currentLocation, // AnÃƒÂ¡polis, GO default
+                                      initialCenter: _currentLocation, // AnÃƒÂ¡polis, GO default
                                       initialZoom: 14.5,
                                       interactionOptions:
                                           const InteractionOptions(
@@ -3496,59 +3565,61 @@ class _MainScreenState extends SafeState<MainScreen>
                                       },
                                       onLongPress: (_, point) =>
                                           _choosePoint(initial: point),
-                                      onPositionChanged: (position, hasGesture) {
-                                        if (hasGesture) _cameraRevision++;
-                                        if (_routeFitPending) {
-                                          WidgetsBinding.instance
-                                              .addPostFrameCallback((_) {
-                                                if (mounted) {
-                                                  _fitRouteBounds();
-                                                }
-                                              });
-                                        }
-                                        if (hasGesture &&
-                                            _navigation.phase ==
-                                                NavigationPhase.running &&
-                                            _navigation.follow) {
-                                          _navigation.setFollow(false);
-                                        }
-                                        _pendingViewportCenter =
-                                            position.center;
-                                        _pendingViewportGesture =
-                                            _pendingViewportGesture ||
-                                            hasGesture;
-                                        if (_viewportTimer?.isActive == true) {
-                                          return;
-                                        }
-                                        _viewportTimer = Timer(
-                                          const Duration(milliseconds: 100),
-                                          () {
-                                            if (!mounted) {
+                                      onPositionChanged:
+                                          (position, hasGesture) {
+                                            if (hasGesture) _cameraRevision++;
+                                            if (_routeFitPending) {
+                                              WidgetsBinding.instance
+                                                  .addPostFrameCallback((_) {
+                                                    if (mounted) {
+                                                      _fitRouteBounds();
+                                                    }
+                                                  });
+                                            }
+                                            if (hasGesture &&
+                                                _navigation.phase ==
+                                                    NavigationPhase.running &&
+                                                _navigation.follow) {
+                                              _navigation.setFollow(false);
+                                            }
+                                            _pendingViewportCenter =
+                                                position.center;
+                                            _pendingViewportGesture =
+                                                _pendingViewportGesture ||
+                                                hasGesture;
+                                            if (_viewportTimer?.isActive ==
+                                                true) {
                                               return;
                                             }
-                                            if (_pendingViewportCenter !=
-                                                null) {
-                                              _viewportCenter =
-                                                  _pendingViewportCenter!;
-                                            }
-                                            if (_pendingViewportGesture) {
-                                              if (!_areaMoved) {
-                                                setState(
-                                                  () => _areaMoved = true,
-                                                );
-                                              }
-                                              if (!_mapIndexReady) {
-                                                unawaited(
-                                                  _searchVisibleArea(
-                                                    announce: false,
-                                                  ),
-                                                );
-                                              }
-                                            }
-                                            _pendingViewportGesture = false;
+                                            _viewportTimer = Timer(
+                                              const Duration(milliseconds: 100),
+                                              () {
+                                                if (!mounted) {
+                                                  return;
+                                                }
+                                                if (_pendingViewportCenter !=
+                                                    null) {
+                                                  _viewportCenter =
+                                                      _pendingViewportCenter!;
+                                                }
+                                                if (_pendingViewportGesture) {
+                                                  if (!_areaMoved) {
+                                                    setState(
+                                                      () => _areaMoved = true,
+                                                    );
+                                                  }
+                                                  if (!_mapIndexReady) {
+                                                    unawaited(
+                                                      _searchVisibleArea(
+                                                        announce: false,
+                                                      ),
+                                                    );
+                                                  }
+                                                }
+                                                _pendingViewportGesture = false;
+                                              },
+                                            );
                                           },
-                                        );
-                                      },
                                     ),
                                     children: [
                                       tiles,
@@ -4033,7 +4104,8 @@ class _MainScreenState extends SafeState<MainScreen>
                                     distanceLabel: _distanceLabelForLocal,
                                     preferredResources:
                                         _filterState.appliedPreferences,
-                                    matchResources: _filterState.filters.resources,
+                                    matchResources:
+                                        _filterState.filters.resources,
                                     outsideResults: !_matchingLocals.any(
                                       (p) => p['id'] == _selectedPlaceId,
                                     ),
@@ -4111,6 +4183,10 @@ class _MainScreenState extends SafeState<MainScreen>
                                               unidadeDistancia: _distanceUnit,
                                             )
                                           : SugestoesScreen(
+                                              onMapRequested:
+                                                  _presentSuggestedPlace,
+                                              onRefreshLocation: () =>
+                                                  _initLocationTracking(),
                                               onRouteRequested: _requestsFrom(
                                                 account,
                                               ),

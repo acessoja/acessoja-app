@@ -21,6 +21,7 @@ import '../services/review_changes.dart';
 
 class ExplorarScreen extends StatefulWidget {
   final String userName;
+  final DiscoveryQuery? initialQuery;
   final RouteRequestHandler? onRouteRequested;
   final LatLng currentLocation;
   final bool hasCurrentLocation;
@@ -28,6 +29,7 @@ class ExplorarScreen extends StatefulWidget {
   const ExplorarScreen({
     super.key,
     required this.userName,
+    this.initialQuery,
     required this.currentLocation,
     this.unidadeDistancia = 'KM',
     this.hasCurrentLocation = false,
@@ -52,6 +54,12 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialQuery;
+    if (initial != null) {
+      _text.text = initial.search;
+      _filters = initial.filters;
+      _ordering = initial.ordering;
+    }
     _data.addListener(_changed);
     reviewChanges.addListener(_reviewsChanged);
     AppHttp.sessionRevision.addListener(_sessionChanged);
@@ -82,7 +90,8 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
       search: _text.text,
       filters: _filters,
       ordering: _ordering,
-      origin: _origin,
+      origin: widget.initialQuery?.origin ?? _origin,
+      bounds: widget.initialQuery?.bounds,
       unified: true,
     );
     _data.reset(query, debounce: debounce);

@@ -1,13 +1,25 @@
 import '../models/map_place.dart';
+import '../widgets/favorite_button.dart';
+
+import '../widgets/visit_compatibility_details.dart';
+import '../models/accessibility_compatibility.dart';
+
+import 'package:latlong2/latlong.dart';
+
+import '../models/discovery_filters.dart';
+import 'explorar_screen.dart';
+import '../models/place_category.dart';
+import '../models/place_distance.dart';
+import '../l10n/map_strings.dart';
 import '../services/current_position.dart';
 import '../reading_presentation.dart';
 import '../widgets/place_media.dart';
 import '../widgets/load_error.dart';
 import '../widgets/safe_state.dart';
 import '../l10n/strings.dart';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
 import '../services/app_http.dart';
 import '../services/accessibility_preferences_service.dart';
 import '../services/places_service.dart';
@@ -15,7 +27,7 @@ import '../services/recommendation_engine.dart';
 import '../models/discovery_query.dart';
 
 import '../app_theme.dart';
-import '../config.dart';
+
 import 'place_detail_screen.dart';
 import '../navigation.dart';
 import '../services/card127_performance_probe.dart';
@@ -25,6 +37,8 @@ class SugestoesScreen extends StatefulWidget {
   final String unidadeDistancia;
   final bool allowSuggestions;
   final RouteRequestHandler? onRouteRequested;
+  final Future<void> Function(Map<String, dynamic>)? onMapRequested;
+  final Future<void> Function()? onRefreshLocation;
 
   const SugestoesScreen({
     super.key,
@@ -32,6 +46,8 @@ class SugestoesScreen extends StatefulWidget {
     this.unidadeDistancia = 'KM',
     this.allowSuggestions = true,
     this.onRouteRequested,
+    this.onMapRequested,
+    this.onRefreshLocation,
   });
 
   @override
@@ -39,15 +55,320 @@ class SugestoesScreen extends StatefulWidget {
 }
 
 class _SugestoesScreenState extends SafeState<SugestoesScreen> {
-  List<dynamic> _recentVisits = [];
   List<dynamic> _allLocales = [];
   Set<String> _preferences = {};
   bool _isLoading = true;
   bool _loadFailed = false;
+  int _generation = 0;
+  String? _category;
+  Widget _categoryCarousel() {
+    final colors = AppColors.of(context);
+    final options = <String?>[null, ...placeCategoryVisuals.keys];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.category_outlined, color: colors.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                context.mapText('Explore por categoria', 'Explore by category'),
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+            IconButton(
+              onPressed: _changeRegion,
+              tooltip: context.mapText('Alterar região', 'Change region'),
+              icon: const Icon(Icons.location_on_outlined),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 100 + MediaQuery.textScalerOf(context).scale(28),
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: options.length,
+            separatorBuilder: (_, index) => const SizedBox(width: 10),
+            itemBuilder: (_, index) {
+              final id = options[index],
+                  visual = placeCategoryVisuals[options[index]];
+              final selected = _category == id;
+              return Semantics(
+                selected: selected,
+                button: true,
+                child: SizedBox(
+                  width: 150,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: selected
+                          ? colors.primarySoft
+                          : colors.surface,
+                      side: BorderSide(
+                        color: selected ? colors.primary : colors.border,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                    ),
+                    onPressed: () => _selectCategory(id),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(visual?.icon ?? Icons.apps),
+                        const SizedBox(height: 8),
+                        Text(
+                          visual == null
+                              ? context.mapText('Todos', 'All')
+                              : context.mapText(
+                                  visual.portuguese,
+                                  visual.english,
+                                ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  String _region = '';
+  void _selectCategory(String? value) {
+    setState(() {
+      _category = value;
+      _allLocales = [];
+      _sectionPlaces.clear();
+    });
+    _loadData();
+  }
+
+  final Map<String, List<MapPlace>> _sectionPlaces = {};
+  final Set<String> _sectionLoading = {}, _sectionErrors = {};
+  final Set<String> _sectionStale = {};
+  final Map<String, int> _sectionTickets = {};
+  String? _positionIdentity;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final point = PositionScope.maybeOf(context)?.point;
+    final identity = '${point?.latitude}:${point?.longitude}';
+    final changed = _positionIdentity != null && identity != _positionIdentity;
+    _positionIdentity = identity;
+    if (changed) {
+      _sectionPlaces.remove('proximity');
+      _loadSection('proximity');
+    }
+  }
+
+  Future<void> _loadSection(String ordering) async {
+    final ticket = (_sectionTickets[ordering] ?? 0) + 1;
+    _sectionTickets[ordering] = ticket;
+    final account = AppHttp.sessionRevision.value;
+    final query = _query(ordering: ordering);
+    bool current() =>
+        mounted &&
+        account == AppHttp.sessionRevision.value &&
+        _sectionTickets[ordering] == ticket &&
+        query.identity == _query(ordering: ordering).identity;
+    if (!widget.allowSuggestions ||
+        (ordering == 'proximity' && query.origin == null)) {
+      setState(() {
+        _sectionPlaces[ordering] = [];
+        _sectionLoading.remove(ordering);
+        _sectionErrors.remove(ordering);
+      });
+      return;
+    }
+    setState(() {
+      _sectionLoading.add(ordering);
+      _sectionErrors.remove(ordering);
+    });
+    try {
+      final page = await const PlacesService().fetchDiscoveryPage(query: query);
+      if (!current()) return;
+      setState(() {
+        _sectionPlaces[ordering] = page.places;
+        if (!page.available) {
+          _sectionStale.add(ordering);
+        } else {
+          _sectionStale.remove(ordering);
+        }
+      });
+    } catch (_) {
+      if (current()) setState(() => _sectionErrors.add(ordering));
+    } finally {
+      if (current()) setState(() => _sectionLoading.remove(ordering));
+    }
+  }
+
+  Widget _discoverySection(String ordering, String title, IconData icon) {
+    final places = (_sectionPlaces[ordering] ?? [])
+        .where((p) => ordering != 'rating' || p.hasCommunityReviews)
+        .take(3)
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildSectionHeader(icon: icon, title: title),
+        if (ordering != 'proximity')
+          TextButton(
+            onPressed: () => _explore(ordering: ordering),
+            child: Text(context.mapText('Ver todos', 'View all')),
+          ),
+        if (_sectionLoading.contains(ordering)) const LinearProgressIndicator(),
+        if (_sectionErrors.contains(ordering))
+          LoadError(onRetry: () => _loadSection(ordering)),
+        if (_sectionStale.contains(ordering))
+          Text(
+            context.mapText(
+              'Serviço indisponível; tente atualizar esta seção.',
+              'Service unavailable; try refreshing this section.',
+            ),
+          ),
+        if (ordering == 'proximity' &&
+            PositionScope.maybeOf(context)?.point == null)
+          TextButton(
+            onPressed: widget.onRefreshLocation,
+            child: Text(
+              context.mapText(
+                'Localização indisponível • atualizar',
+                'Location unavailable • refresh',
+              ),
+            ),
+          )
+        else if (places.isEmpty &&
+            !_sectionLoading.contains(ordering) &&
+            !_sectionErrors.contains(ordering))
+          Text(
+            context.mapText(
+              'Nenhum resultado neste contexto.',
+              'No results in this context.',
+            ),
+          ),
+        for (final place in places) ...[
+          if (ordering == 'proximity') Text(placeDistanceLabel(context, place)),
+          _buildRecommendationCard(place.toMap()),
+        ],
+      ],
+    );
+  }
+
+  bool _preferencesFailed = false;
+  Widget _compactCompatibility(dynamic value) {
+    final place = value['source'] == 'openstreetmap'
+        ? MapPlace.external(Map<String, dynamic>.from(value))
+        : MapPlace.internal(Map<String, dynamic>.from(value));
+    final ids = _preferences.isEmpty
+        ? place.accessibilityFeatures.map((f) => f.key)
+        : _preferences;
+    final result = AccessibilityCompatibility.forPlace(place, ids);
+    return Column(
+      children: [
+        for (final item in result.items)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              accessibilityIcon(item.id),
+              color: AppColors.of(context).primary,
+            ),
+            title: Text(context.featureLabel(item.id)),
+            subtitle: Text(context.featureValue(place.accessibility(item.id))),
+          ),
+      ],
+    );
+  }
+
+  DiscoveryQuery _query({String ordering = 'rating'}) => DiscoveryQuery(
+    unified: true,
+    ordering: ordering,
+    search: _region,
+    origin: PositionScope.read(context)?.point,
+    filters: DiscoveryFilters(
+      categories: _category == null ? [] : [_category!],
+    ),
+  );
+
+  Future<void> _explore({String ordering = 'rating'}) async {
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ExplorarScreen(
+          userName: widget.userName,
+          currentLocation:
+              PositionScope.read(context)?.point ?? const LatLng(0, 0),
+          hasCurrentLocation: PositionScope.read(context)?.point != null,
+          initialQuery: _query(ordering: ordering),
+          onRouteRequested: widget.onRouteRequested,
+        ),
+      ),
+    );
+    if (mounted && result != null) Navigator.pop(context, result);
+  }
+
+  Future<void> _changeRegion() async {
+    final controller = TextEditingController(text: _region);
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(context.mapText('Região ou endereço', 'Region or address')),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          onSubmitted: (value) => Navigator.pop(dialog, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(context.l10n.back),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, controller.text),
+            child: Text(context.mapText('Aplicar', 'Apply')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || selected == null) return;
+    setState(() {
+      _region = selected.trim();
+      _allLocales = [];
+      _sectionPlaces.clear();
+    });
+    await _loadData();
+  }
+
+  void _sessionChanged() {
+    _generation++;
+    setState(() {
+      _preferences = {};
+      _allLocales = [];
+      _sectionPlaces.clear();
+      _sectionTickets.clear();
+    });
+    _loadData();
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    AppHttp.sessionRevision.removeListener(_sessionChanged);
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
+    AppHttp.sessionRevision.addListener(_sessionChanged);
     Card127PerformanceProbe.mark(
       'suggestions_screen_enter',
       fields: {'authenticated': AppHttp.authenticated},
@@ -56,156 +377,76 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
   }
 
   Future<void> _loadData() async {
+    final generation = ++_generation;
+    final session = AppHttp.sessionRevision.value;
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        session == AppHttp.sessionRevision.value;
     Card127PerformanceProbe.mark('suggestions_load_start');
+    _loadSection('proximity');
     setState(() {
       _isLoading = true;
       _loadFailed = false;
+      _sectionLoading.add('rating');
+      _sectionErrors.remove('rating');
     });
-    try {
-      final localesPage = await const PlacesService().fetchDiscoveryPage(
-        query: DiscoveryQuery(ordering: 'rating'),
-      );
-      Card127PerformanceProbe.mark(
-        'suggestions_discovery_ready',
-        fields: {'result_count': localesPage.places.length},
-      );
-      List visitsData = [];
-      if (AppHttp.authenticated) {
-        final visitsClock = Stopwatch()..start();
-        Card127PerformanceProbe.mark('visits_request_start');
-        final visitsResponse = await AppHttp.get(
-          Uri.parse('${Config.baseUrl}/api/visitas/'),
+    final discovery = () async {
+      try {
+        final page = widget.allowSuggestions
+            ? await const PlacesService().fetchDiscoveryPage(query: _query())
+            : const DiscoveryPage([], null, 0);
+        if (!current()) return;
+        setState(() {
+          _allLocales = page.places.map((p) => p.toMap()).toList();
+          _sectionPlaces['rating'] = page.places;
+          _isLoading = false;
+        });
+        Card127PerformanceProbe.mark(
+          'suggestions_discovery_ready',
+          fields: {'result_count': page.places.length},
         );
-        Card127PerformanceProbe.duration(
-          'visits_response_end',
-          visitsClock,
-          fields: {
-            'status_code': visitsResponse.statusCode,
-            'response_bytes': visitsResponse.bodyBytes.length,
-            'outcome': visitsResponse.statusCode == 200
-                ? 'success'
-                : 'http_error',
-          },
-        );
-        if (visitsResponse.statusCode != 200) {
-          throw StateError('visits_load_failed');
+      } catch (_) {
+        if (current()) {
+          setState(() {
+            _isLoading = false;
+            _loadFailed = true;
+            _sectionErrors.add('rating');
+          });
         }
-        final visitsTransformClock = Stopwatch()..start();
-        final decoded = json.decode(utf8.decode(visitsResponse.bodyBytes));
-        visitsData = decoded is List
-            ? decoded
-            : (decoded['results'] as List? ?? []);
-        Card127PerformanceProbe.duration(
-          'visits_transform_end',
-          visitsTransformClock,
-          fields: {'result_count': visitsData.length, 'outcome': 'success'},
-        );
-        Card127PerformanceProbe.mark(
-          'visits_profile',
-          fields: {
-            'visit_count': visitsData.length,
-            'outcome': visitsData.isEmpty ? 'no_visits' : 'has_visits',
-          },
-        );
-      } else {
-        Card127PerformanceProbe.mark(
-          'visits_skipped',
-          fields: {'reason': 'visitor'},
-        );
+      } finally {
+        if (current()) setState(() => _sectionLoading.remove('rating'));
       }
-      Set<String> preferences = {};
-      if (AppHttp.authenticated) {
-        Card127PerformanceProbe.mark(
-          'preferences_local_load',
-          fields: {'outcome': 'not_cached_by_service'},
-        );
-        final preferencesClock = Stopwatch()..start();
-        Card127PerformanceProbe.mark('preferences_request_start');
-        try {
-          final loaded = await const AccessibilityPreferencesService().load();
-          preferences = loaded.resources;
-          Card127PerformanceProbe.duration(
-            'preferences_request_end',
-            preferencesClock,
-            fields: {
-              'result_count': preferences.length,
-              'outcome': preferences.isEmpty ? 'no_preferences' : 'success',
-            },
-          );
-        } on Object catch (error) {
-          Card127PerformanceProbe.duration(
-            'preferences_request_end',
-            preferencesClock,
-            fields: {
-              'outcome': 'http_or_parse_error',
-              'error_type': error.runtimeType.toString(),
-            },
-          );
-          // Suggestions remain usable as general recommendations if preferences fail.
+    }();
+    final preferences = () async {
+      if (!AppHttp.authenticated || !widget.allowSuggestions) return;
+      try {
+        final loaded = await const AccessibilityPreferencesService().load();
+        if (current()) {
+          setState(() {
+            _preferences = loaded.resources;
+            _preferencesFailed = false;
+          });
         }
-      } else {
-        Card127PerformanceProbe.mark(
-          'preferences_skipped',
-          fields: {'reason': 'visitor'},
-        );
+      } catch (_) {
+        if (current()) {
+          setState(() {
+            _preferences = {};
+            _preferencesFailed = true;
+          });
+        }
       }
-      if (!mounted) return;
+    }();
+    await Future.wait([discovery, preferences]);
+    if (current()) {
       Card127PerformanceProbe.mark(
         'suggestions_data_ready',
-        fields: {
-          'local_count': localesPage.places.length,
-          'visit_count': visitsData.length,
-          'preference_count': preferences.length,
-        },
+        fields: {'local_count': _allLocales.length},
       );
-      setState(() {
-        _recentVisits = visitsData;
-        _allLocales = localesPage.places
-            .map((p) => p.toMap())
-            .toList(growable: false);
-        _preferences = preferences;
-        _isLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      _loadFailed = true;
-      Card127PerformanceProbe.mark(
-        'suggestions_load_failed',
-        fields: {'error_type': e.runtimeType.toString()},
-      );
-      debugPrint('Request failed');
-      setState(() {
-        _isLoading = false;
-      });
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  // Deduplicate and get actual unique recently visited places.
-  List<dynamic> get visitedPlaces {
-    final List<dynamic> list = [];
-    final Set<int> ids = {};
-
-    for (var visit in _recentVisits) {
-      final local = visit['local_detalhes'];
-      if (local != null) {
-        final id = local['id_local'] as int;
-        if (!ids.contains(id)) {
-          ids.add(id);
-          list.add(local);
-        }
-      }
-    }
-
-    return list;
-  }
-
-  // Recommendation algorithm:
-  // If the user has visited places, count accessibility features they cared
-  // about (where visited place was True).
-  // Suggest other places having those features, ordered by average rating.
-  // If no visits, suggest top rated.
+  // Only explicit preferences influence ranking; visits never infer needs.
   List<dynamic> get recommendedPlaces {
     if (!widget.allowSuggestions || _allLocales.isEmpty) {
       Card127PerformanceProbe.mark(
@@ -225,14 +466,17 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
       'ranking_start',
       fields: {
         'candidate_count': _allLocales.length,
-        'visit_count': _recentVisits.length,
         'preference_count': _preferences.length,
       },
     );
     final ranked = const RecommendationEngine().rank(
-      _allLocales.map(
-        (value) => MapPlace.internal(Map<String, dynamic>.from(value)),
-      ),
+      _allLocales
+          .map(
+            (value) => value['source'] == 'openstreetmap'
+                ? MapPlace.external(Map<String, dynamic>.from(value))
+                : MapPlace.internal(Map<String, dynamic>.from(value)),
+          )
+          .where((place) => _category == null || place.category == _category),
       preferences: _preferences,
     );
     final recommendations = ranked
@@ -242,6 +486,7 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
             ...item.place.toMap(),
             '_recommendation_reasons': const RecommendationEngine().reasons(
               item,
+              english: Localizations.localeOf(context).languageCode == 'en',
             ),
           },
         )
@@ -329,58 +574,7 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
     );
   }
 
-  Widget _buildEmptyVisitedState() {
-    final colors = AppColors.of(context);
-
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colors.border),
-      ),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.primarySoft,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.route_outlined,
-              color: colors.primaryDark,
-              size: 28,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            context.l10n.noRouteHistory,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: colors.text,
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            context.l10n.historyHint,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: colors.muted,
-              fontSize: 12,
-              height: context.readingHeight(1.4),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _openVisitedPlace(dynamic place) async {
+  Future<void> _openPlace(dynamic place) async {
     final result = await Navigator.push(
       context,
       MaterialPageRoute(
@@ -400,108 +594,6 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
     }
   }
 
-  Widget _buildVisitedCard(dynamic place) {
-    final colors = AppColors.of(context);
-
-    final name = (place['nome'] ?? '').toString();
-
-    return Semantics(
-      button: true,
-      label: context.l10n.detailsOf(name),
-      child: InkWell(
-        onTap: () => _openVisitedPlace(place),
-        child: Container(
-          width: 170,
-          margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: colors.border),
-            boxShadow: [
-              BoxShadow(
-                color: colors.shadow,
-                blurRadius: 12,
-                offset: const Offset(0, 5),
-              ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InformativePlaceImage(
-                path: place['imagem'],
-                name: name,
-                width: double.infinity,
-                height: 78,
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 9, 10, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.text,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    ReportedPlaceRating(
-                      rating: place['media_estrelas'],
-                      count: place['quantidade_avaliacoes'],
-                      starSize: 13,
-                      compact: true,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildVisitedSection(List<dynamic> visited) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildSectionHeader(
-          icon: Icons.history_rounded,
-          title: context.l10n.recentlyVisited,
-        ),
-        if (visited.isEmpty)
-          _buildEmptyVisitedState()
-        else
-          SizedBox(
-            height:
-                240 +
-                ((MediaQuery.textScalerOf(context).scale(12) *
-                                (Theme.of(
-                                      context,
-                                    ).textTheme.bodyMedium?.height ??
-                                    1.4)) -
-                            20)
-                        .clamp(0.0, double.infinity) *
-                    3,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.only(left: 1, right: 1),
-              itemCount: visited.length,
-              itemBuilder: (context, index) {
-                return _buildVisitedCard(visited[index]);
-              },
-            ),
-          ),
-      ],
-    );
-  }
-
   Widget _buildRecommendationAction({
     required IconData icon,
     required String label,
@@ -512,8 +604,8 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
   }) {
     final colors = AppColors.of(context);
 
-    Widget action = SizedBox(
-      height: 40,
+    Widget action = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
       child: ElevatedButton.icon(
         onPressed: onPressed,
         icon: Icon(icon, size: 17),
@@ -579,6 +671,9 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               InformativePlaceImage(
+                placeholderIcon:
+                    placeCategoryVisuals[place['categoria']]?.icon ??
+                    Icons.business_outlined,
                 path: place['imagem'],
                 name: displayName,
                 width: 92,
@@ -599,6 +694,10 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
                         height: context.readingHeight(1.2),
                         fontWeight: FontWeight.w800,
                       ),
+                    ),
+                    Text(
+                      (place['categoria_label'] ?? place['categoria'] ?? '')
+                          .toString(),
                     ),
                     if (address.isNotEmpty) ...[
                       const SizedBox(height: 5),
@@ -642,6 +741,104 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
             ],
           ),
           const SizedBox(height: 12),
+          FavoriteButton(
+            place: Map<String, dynamic>.from(place),
+            refreshOnMount: false,
+          ),
+          TextButton.icon(
+            icon: const Icon(Icons.map_outlined),
+            label: Text(context.mapText('Ver no mapa', 'View on map')),
+            onPressed:
+                routePlace(place) == null || widget.onMapRequested == null
+                ? null
+                : () async {
+                    final clock = Stopwatch()..start();
+                    Card127PerformanceProbe.mark('suggestions_map_open');
+                    await widget.onMapRequested?.call(
+                      Map<String, dynamic>.from(place),
+                    );
+                    Card127PerformanceProbe.duration(
+                      'suggestions_map_return',
+                      clock,
+                    );
+                  },
+          ),
+          TextButton.icon(
+            icon: const Icon(Icons.info_outline),
+            label: Text(
+              context.mapText('Por que esta sugestão?', 'Why this suggestion?'),
+            ),
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              builder: (sheet) => SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        displayName,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Text(
+                        context.mapText(
+                          'Por que esta sugestão?',
+                          'Why this suggestion?',
+                        ),
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      _compactCompatibility(place),
+                      ExpansionTile(
+                        title: Text(
+                          context.mapText('Ver fontes', 'View sources'),
+                        ),
+                        children: [
+                          for (final reason
+                              in (place['_recommendation_reasons'] as List? ??
+                                  []))
+                            Text(reason.toString()),
+                          VisitCompatibilityDetails(
+                            place: place['source'] == 'openstreetmap'
+                                ? MapPlace.external(
+                                    Map<String, dynamic>.from(place),
+                                  )
+                                : MapPlace.internal(
+                                    Map<String, dynamic>.from(place),
+                                  ),
+                            result: AccessibilityCompatibility.forPlace(
+                              place['source'] == 'openstreetmap'
+                                  ? MapPlace.external(
+                                      Map<String, dynamic>.from(place),
+                                    )
+                                  : MapPlace.internal(
+                                      Map<String, dynamic>.from(place),
+                                    ),
+                              _preferences,
+                            ),
+                            source: null,
+                          ),
+                        ],
+                      ),
+                      Text(
+                        context.mapText(
+                          'Presença relatada não é certificação de acessibilidade. Confirme as condições na ficha.',
+                          'Reported presence is not accessibility certification. Check conditions in the details.',
+                        ),
+                      ),
+                      FilledButton(
+                        onPressed: () {
+                          Navigator.pop(sheet);
+                          _openPlace(place);
+                        },
+                        child: Text(context.l10n.details),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
           Row(
             children: [
               _buildRecommendationAction(
@@ -655,9 +852,8 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
                   } else if (routePlace(place) != null) {
                     dispatchRouteRequest(
                       context,
-                      PlaceRouteRequest(
-                        place,
-                      ).through(RouteEntrySource.suggestions),
+                      PlaceRouteRequest(place)
+                          .through(RouteEntrySource.suggestions),
                       widget.onRouteRequested,
                     );
                   }
@@ -710,7 +906,7 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
       children: [
         _buildSectionHeader(
           icon: Icons.tips_and_updates_rounded,
-          title: context.l10n.recommended,
+          title: context.mapText('Para você', 'For you'),
           iconColor: Colors.amber,
         ),
         if (recommended.isEmpty)
@@ -787,7 +983,7 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
   Widget build(BuildContext context) {
     PositionScope.maybeOf(context);
     final colors = AppColors.of(context);
-    final visited = visitedPlaces;
+
     final recommended = recommendedPlaces;
 
     return Scaffold(
@@ -819,41 +1015,59 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
       ),
       body: SafeArea(
         top: false,
-        child: _loadFailed
-            ? LoadError(onRetry: _loadData)
-            : _isLoading
-            ? _buildLoadingState()
-            : LayoutBuilder(
-                builder: (context, constraints) {
-                  final horizontalPadding = constraints.maxWidth < 360
-                      ? 16.0
-                      : 24.0;
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final horizontalPadding = constraints.maxWidth < 360 ? 16.0 : 24.0;
 
-                  return Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 620),
-                      child: SingleChildScrollView(
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: EdgeInsets.fromLTRB(
-                          horizontalPadding,
-                          8,
-                          horizontalPadding,
-                          24,
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 620),
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    8,
+                    horizontalPadding,
+                    24,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_loadFailed) LoadError(onRetry: _loadData),
+                      if (_isLoading) _buildLoadingState(),
+                      if (_preferencesFailed)
+                        Text(
+                          context.mapText(
+                            'Preferências indisponíveis; sugestões gerais.',
+                            'Preferences unavailable; general suggestions.',
+                          ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _buildVisitedSection(visited),
-                            const SizedBox(height: 28),
-                            _buildRecommendationsSection(recommended),
-                          ],
-                        ),
+                      _categoryCarousel(),
+                      _buildRecommendationsSection(recommended),
+                      const SizedBox(height: 28),
+                      _discoverySection(
+                        'proximity',
+                        context.mapText('Perto de você', 'Near you'),
+                        Icons.near_me_outlined,
                       ),
-                    ),
-                  );
-                },
+                      const SizedBox(height: 28),
+                      _discoverySection(
+                        'rating',
+                        context.mapText(
+                          'Mais avaliados pela comunidade',
+                          'Community rated',
+                        ),
+                        Icons.star_outline,
+                      ),
+                      const SizedBox(height: 28),
+                    ],
+                  ),
+                ),
               ),
+            );
+          },
+        ),
       ),
     );
   }
