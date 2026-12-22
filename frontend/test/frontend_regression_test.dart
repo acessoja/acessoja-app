@@ -1,3 +1,4 @@
+import 'discovery_fixture.dart';
 import 'dart:async';
 import 'helpers/favorite_fixture.dart';
 import 'dart:convert';
@@ -364,7 +365,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Não foi possível carregar os dados.'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    AppHttp.client = MockClient((request) async => fixtureResponse(request));
+    AppHttp.client = MockClient(
+      (request) async => asDiscoveryResponse(request, fixtureResponse(request)),
+    );
     await tapVisible(tester, find.text('Tentar novamente'));
     expect(find.text('Biblioteca Municipal'), findsOneWidget);
   });
