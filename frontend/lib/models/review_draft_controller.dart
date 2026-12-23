@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../media/media_models.dart';
@@ -511,7 +512,12 @@ class ReviewDraftController extends ChangeNotifier {
       if (review != null &&
           (mutation != null || photos.remaining > 0) &&
           body.keys.every(
-            (k) => ['operation_id', 'local', 'expected_revision'].contains(k),
+            (k) => [
+              'operation_id',
+              'local',
+              'expected_revision',
+              'expected_observations',
+            ].contains(k),
           )) {
         return;
       }
