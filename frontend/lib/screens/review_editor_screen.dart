@@ -1274,6 +1274,13 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
                           'Informar recursos de acessibilidade',
                           'Report accessibility features',
                         ),
+                        if (_draft.recoveredAnswers.isNotEmpty)
+                          Text(
+                            text(
+                              'Respostas recuperadas de relatos seus anteriores. Revise antes de salvar: ${_draft.recoveredAnswers.map((id) => AccessibilityCatalog.find(id)?.name(context) ?? id).join(', ')}.',
+                              'Answers recovered from your previous reports. Review before saving: ${_draft.recoveredAnswers.map((id) => AccessibilityCatalog.find(id)?.name(context) ?? id).join(', ')}.',
+                            ),
+                          ),
                         ResourceAnswerFields(
                           questionnaireEnabled:
                               !widget.independent && !_draft.legacy,
