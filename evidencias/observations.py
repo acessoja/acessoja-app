@@ -28,6 +28,7 @@ class IndependentInput(ChangeEvidenceSerializer):
     revision = None
     operation_id = serializers.UUIDField()
     expected_revision = serializers.UUIDField(required=False)
+    expected_review_revision = serializers.UUIDField(required=False, allow_null=True)
     local_id = serializers.IntegerField(min_value=1)
     resource = serializers.ChoiceField(choices=RESOURCE_IDS)
 
@@ -94,6 +95,15 @@ def write_observation(request, values):
     local = Local.objects.select_for_update().filter(pk=values["local_id"]).first()
     if local is None:
         raise NotFound("Selecione um local interno válido; vincule o local externo antes de contribuir.")
+    if "expected_review_revision" in values:
+        from modal_avaliacao.models import ModalAvaliacao
+        revision = (
+            ModalAvaliacao.objects.filter(user=user, local=local, is_current=True)
+            .values_list("content_revision", flat=True)
+            .first()
+        )
+        if revision != values["expected_review_revision"]:
+            raise RevisionConflict("Sua avaliação mudou. Reabra e revise seu relato.")
     key = f"observation:{user.pk}:local:{local.pk}:{values['resource']}"
     current = ResourceEvidence.objects.filter(key=key).select_related("current_revision").first()
     if current and values.get("expected_revision") != current.current_revision_id:

@@ -56,6 +56,24 @@ class ReviewDraftController extends ChangeNotifier {
   final Set<String> selected = {};
   final Map<String, Map<String, dynamic>> details = {};
   final Map<String, Map<String, dynamic>> _statements = {};
+  final Set<String> recoveredAnswers = {};
+  bool _usableStatement(Map<String, dynamic> row) =>
+      row['withdrawn'] != true &&
+      row['superseded'] != true &&
+      row['is_valid'] != false;
+  String? _statementAnswer(Map<String, dynamic> row) {
+    final observation = row['observation'];
+    final value = observation is Map ? observation['value'] : null;
+    return value is String
+        ? value
+        : const {
+            'presence_reported': 'yes',
+            'absence_reported': 'no',
+            'unknown': 'unknown',
+            'not_applicable': 'not_applicable',
+          }[row['state']];
+  }
+
   final List<StatementAttempt> statements = [];
   List<ReviewImage> existingPhotos = [];
   Map<String, dynamic>? review, conflict;
@@ -138,13 +156,15 @@ class ReviewDraftController extends ChangeNotifier {
         for (final entry in raw.entries)
           if (SurveyV3Contract.ids.contains(entry.key) &&
               entry.value is String &&
-              SurveyV3Contract.questions.any((q) =>
-                  q.id == entry.key && q.answers.contains(entry.value)))
+              SurveyV3Contract.questions.any(
+                (q) => q.id == entry.key && q.answers.contains(entry.value),
+              ))
             entry.key as String: entry.value as String,
       };
     }
     return SurveyContract.storedAnswers(review);
   }
+
   Set<String> get _surveyIds => legacy || independent
       ? {}
       : questionnaireV3
@@ -174,6 +194,7 @@ class ReviewDraftController extends ChangeNotifier {
     selected.clear();
     details.clear();
     _statements.clear();
+    recoveredAnswers.clear();
     statements.clear();
     existingPhotos = [];
     review = null;
@@ -198,15 +219,19 @@ class ReviewDraftController extends ChangeNotifier {
     final result = independent ? <String, String>{} : _original;
     for (final row in _statements.values) {
       final resource = row['resource'] as String;
-      if (!_surveyIds.contains(resource) && row['withdrawn'] != true) {
+      if (_usableStatement(row)) {
         const codes = {
           'presence_reported': 'yes',
           'absence_reported': 'no',
           'unknown': 'unknown',
           'not_applicable': 'not_applicable',
         };
-        final code = codes[row['state']];
-        if (code != null) {
+        final code = _statementAnswer(row) ?? codes[row['state']];
+        final question = SurveyV3Contract.questions
+            .where((q) => q.id == resource)
+            .firstOrNull;
+        if (code != null &&
+            (question == null || question.answers.contains(code))) {
           result[resource] = code;
         }
       }
@@ -224,11 +249,12 @@ class ReviewDraftController extends ChangeNotifier {
     }
     for (final row in _statements.values) {
       final id = row['resource'] as String;
-      if (!_surveyIds.contains(id) && row['withdrawn'] != true) {
+      if (_usableStatement(row) && _storedAnswers().containsKey(id)) {
         result[id] = {
           'note': row['note'] ?? '',
           'observed_on': row['observed_on'],
-          if (row['observation'] is Map) ...Map<String, dynamic>.from(row['observation'] as Map),
+          if (row['observation'] is Map)
+            ...Map<String, dynamic>.from(row['observation'] as Map),
         };
       }
     }
@@ -251,8 +277,12 @@ class ReviewDraftController extends ChangeNotifier {
               : e.value['observed_on'],
           if ((e.value['period'] ?? '').toString().isNotEmpty)
             'period': e.value['period'],
-          if ((e.value['not_applicable_reason'] ?? '').toString().trim().isNotEmpty)
-            'not_applicable_reason': (e.value['not_applicable_reason'] as String).trim(),
+          if ((e.value['not_applicable_reason'] ?? '')
+              .toString()
+              .trim()
+              .isNotEmpty)
+            'not_applicable_reason':
+                (e.value['not_applicable_reason'] as String).trim(),
         },
   };
   Map<String, Map<String, dynamic>> _normalizedDetails() =>
@@ -282,6 +312,18 @@ class ReviewDraftController extends ChangeNotifier {
       for (final row in observations) {
         _statements[row['resource'] as String] = row;
       }
+      recoveredAnswers
+        ..clear()
+        ..addAll(
+          _statements.entries
+              .where(
+                (e) =>
+                    _usableStatement(e.value) &&
+                    _surveyIds.contains(e.key) &&
+                    _storedAnswers().containsKey(e.key),
+              )
+              .map((e) => e.key),
+        );
       answers
         ..clear()
         ..addAll(_storedAnswers());
@@ -365,6 +407,11 @@ class ReviewDraftController extends ChangeNotifier {
     return {
       'operation_id': imageOperationId(),
       'local': localId,
+      'expected_observations': {
+        for (final e in _statements.entries)
+          e.key:
+              '${e.value['revision']}:${e.value['withdrawn'] == true}:${e.value['superseded'] == true}:${e.value['is_valid'] != false}',
+      },
       if (review == null || stars != review!['estrelas']) 'estrelas': stars,
       if (review == null || comment != review!['comentario'])
         'comentario': comment.trim(),
