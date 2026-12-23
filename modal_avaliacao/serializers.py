@@ -26,6 +26,7 @@ class ContributionFeedbackSerializer(serializers.Serializer):
 
 
 class ModalAvaliacaoSerializer(serializers.ModelSerializer):
+    expected_observations = serializers.DictField(child=serializers.CharField(), write_only=True, required=False)
     publicly_eligible = serializers.SerializerMethodField()
     expected_revision = serializers.UUIDField(write_only=True, required=False)
     operation_id = serializers.UUIDField(write_only=True, required=False)
@@ -48,6 +49,7 @@ class ModalAvaliacaoSerializer(serializers.ModelSerializer):
     class Meta:
         model = ModalAvaliacao
         fields = [
+            "expected_observations",
             "id",
             "local",
             "user",
@@ -154,11 +156,13 @@ class ModalAvaliacaoSerializer(serializers.ModelSerializer):
         return validate_payload(self, attrs)
 
     def create(self, validated_data):
+        self._check_observations(validated_data, validated_data["local"].pk)
         validated_data.pop("expected_revision", None)
         validated_data.pop("operation_id", None)
         return super().create(prepare_write(None, validated_data))
 
     def update(self, instance, validated_data):
+        self._check_observations(validated_data, instance.local_id)
         validated_data.pop("operation_id", None)
         expected = validated_data.pop("expected_revision", None)
         if expected is not None and expected != instance.content_revision:
@@ -166,3 +170,21 @@ class ModalAvaliacaoSerializer(serializers.ModelSerializer):
 
             raise RevisionConflict()
         return super().update(instance, prepare_write(instance, validated_data))
+
+    def _check_observations(self, values, local_id):
+        expected = values.pop("expected_observations", None)
+        if expected is None:
+            return
+        from evidencias.models import ResourceEvidence
+        from evidencias.exceptions import RevisionConflict
+
+        rows = ResourceEvidence.objects.filter(
+            owner=self.context["request"].user, local_id=local_id, kind="observation"
+        ).select_related("current_revision")
+        current = {
+            row.resource: f"{row.current_revision_id}:{str(row.withdrawn).lower()}:"
+            f"{str(row.superseded).lower()}:{str(row.current_revision.is_valid).lower()}"
+            for row in rows if row.current_revision_id
+        }
+        if expected != current:
+            raise RevisionConflict("Seus relatos mudaram. Recarregue e revise antes de salvar.")

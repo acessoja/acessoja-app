@@ -7,6 +7,8 @@ import '../models/evidence.dart';
 import '../screens/evidence_details_screen.dart';
 import '../l10n/account_strings.dart';
 import 'feature_provenance.dart';
+import 'quick_resource_report.dart';
+import '../services/app_http.dart';
 
 String _periodLabel(BuildContext context, String value) => switch (value) {
   'morning' => accountText(context, 'manhã', 'morning'),
@@ -408,7 +410,43 @@ class _ResourceRowState extends State<_ResourceRow> {
                       ],
                     ),
                   ),
-                  Icon(Icons.chevron_right, color: cardColors.onSurfaceVariant),
+                  if (widget.localId != null && AppHttp.authenticated)
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () async {
+                        final sent = await showModalBottomSheet<bool>(
+                          context: context,
+                          isScrollControlled: true,
+                          showDragHandle: true,
+                          builder: (_) => QuickResourceReport(
+                            localId: widget.localId!,
+                            resource: widget.resource.id,
+                          ),
+                        );
+                        if (sent == true && mounted && context.mounted) {
+                          widget.onChanged?.call();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                accountText(
+                                  context,
+                                  'Relato enviado',
+                                  'Report sent',
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      child: Text(accountText(context, 'Informar', 'Report')),
+                    )
+                  else
+                    Icon(
+                      Icons.chevron_right,
+                      color: cardColors.onSurfaceVariant,
+                    ),
                 ],
               ),
             ),
