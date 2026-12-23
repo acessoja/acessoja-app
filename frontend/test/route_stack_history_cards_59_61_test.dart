@@ -1,5 +1,7 @@
 import 'discovery_fixture.dart';
+
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -8,6 +10,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:flutter_application_1/screens/main_screen.dart';
+import 'package:flutter_application_1/screens/sugestoes_screen.dart';
+import 'package:flutter_application_1/widgets/persistent_place_panel.dart';
+import 'package:flutter_application_1/services/place_preview_controller.dart';
+import 'package:flutter_application_1/screens/map_point_picker.dart';
 import 'package:flutter_application_1/screens/place_detail_screen.dart';
 import 'package:flutter_application_1/screens/saved_places_screen.dart';
 import 'package:flutter_application_1/screens/explorar_screen.dart';
@@ -16,6 +22,7 @@ import 'package:flutter_application_1/services/app_http.dart';
 import 'package:flutter_application_1/services/navigation_controller.dart';
 import 'package:flutter_application_1/widgets/local_card.dart';
 import 'package:flutter_application_1/widgets/navigation_panel.dart';
+
 import 'helpers/favorite_fixture.dart';
 import 'helpers/route_history_fake.dart';
 import 'route_cards_07_08_test.dart' as f;
@@ -134,6 +141,35 @@ void main() {
     expect(find.byType(PlaceDetailScreen), findsOneWidget);
   }
 
+  testWidgets(
+    'EVO02 suggestions uses expanded main panel and official route round trips',
+    (tester) async {
+      await open(tester, gps: false);
+      await tester.tap(find.text('Sugestões').last);
+      await tester.pumpAndSettle();
+      final source = tester.state(find.byType(SugestoesScreen));
+      await f.tapVisible(tester, find.text('Ver no mapa').first);
+      expect(find.byType(MapPointPicker), findsOneWidget);
+      expect(tester.widget<PersistentPlacePanel>(find.byType(PersistentPlacePanel).first).controller.selectedId, 'acessoja:7');
+      final panel = tester.widget<PersistentPlacePanel>(
+        find.byType(PersistentPlacePanel).first,
+      );
+      expect(panel.controller.level, PlacePanelLevel.expanded);
+      expect(panel.controller.selectedId, 'acessoja:7');
+      panel.onAction('route');
+      await tester.pumpAndSettle();
+      expect(find.byType(RoutePlanningScreen), findsOneWidget);
+      expect(nav(tester).phase, NavigationPhase.choosingOrigin);
+      await f.tapVisible(tester, find.byKey(const ValueKey('route-cancel')));
+      expect(find.byType(MapPointPicker), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(SugestoesScreen)), same(source));
+      expect(history.starts, isEmpty);
+      expect(requests.where((r) => r.url.path == '/api/visitas/'), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   testWidgets(
     'CT004 CT012 CT016 saved detail remains mounted through repeated route returns',
     (tester) async {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+
 import '../widgets/stadia_map_surface.dart';
 import '../map_tile_configuration.dart';
 import '../app_theme.dart';
@@ -18,9 +19,13 @@ class MapPointPicker extends StatefulWidget {
   final TileProvider? tileProvider;
   final StadiaTileConfiguration configuration;
   final LocationService locationService;
+  final String? selectedPlaceName;
+  final WidgetBuilder? panelBuilder;
   const MapPointPicker({
     super.key,
     this.initial,
+    this.selectedPlaceName,
+    this.panelBuilder,
     this.tileProvider,
     this.configuration = const StadiaTileConfiguration(),
     this.locationService = const LocationService(),
@@ -154,9 +159,14 @@ class _MapPointPickerState extends State<MapPointPicker> {
             initialCenter: _point,
             initialZoom: 16,
             onMapReady: () => _ready = true,
-            onLongPress: (_, p) => _move(p),
+            onLongPress: widget.selectedPlaceName == null
+                ? (_, p) => _move(p)
+                : null,
             onPositionChanged: (camera, gesture) {
-              if (gesture && camera.center != null && mounted) {
+              if (widget.selectedPlaceName == null &&
+                  gesture &&
+                  camera.center != null &&
+                  mounted) {
                 setState(() {
                   _point = camera.center!;
                   _write();
@@ -164,22 +174,40 @@ class _MapPointPickerState extends State<MapPointPicker> {
               }
             },
           ),
-          children: [tiles],
+          children: [
+            tiles,
+            if (widget.selectedPlaceName != null)
+              MarkerLayer(
+                markers: [
+                  Marker(
+                    point: _point,
+                    width: 48,
+                    height: 48,
+                    child: StadiaMapPin(
+                      icon: Icons.place,
+                      label: widget.selectedPlaceName!,
+                      destination: true,
+                    ),
+                  ),
+                ],
+              ),
+          ],
         ),
-        IgnorePointer(
-          child: Semantics(
-            label: context.mapText('Mira central', 'Centre crosshair'),
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: StadiaMapPin(
-                icon: Icons.add_location_alt,
-                label: context.mapText('Mira central', 'Centre crosshair'),
-                destination: true,
+        if (widget.selectedPlaceName == null)
+          IgnorePointer(
+            child: Semantics(
+              label: context.mapText('Mira central', 'Centre crosshair'),
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: StadiaMapPin(
+                  icon: Icons.add_location_alt,
+                  label: context.mapText('Mira central', 'Centre crosshair'),
+                  destination: true,
+                ),
               ),
             ),
           ),
-        ),
       ],
     ),
   );
@@ -299,27 +327,37 @@ class _MapPointPickerState extends State<MapPointPicker> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(
-        context.mapText('Escolher ponto no mapa', 'Choose point on map'),
+        widget.selectedPlaceName ??
+            context.mapText('Escolher ponto no mapa', 'Choose point on map'),
       ),
     ),
     body: SafeArea(
-      child: LayoutBuilder(
-        builder: (context, c) => c.maxHeight < 500
-            ? SingleChildScrollView(
-                child: Column(
-                  children: [
-                    SizedBox(height: 320, child: _canvas()),
-                    _controls(),
-                  ],
-                ),
-              )
-            : Column(
-                children: [
-                  Expanded(child: _canvas()),
-                  Flexible(child: SingleChildScrollView(child: _controls())),
-                ],
-              ),
-      ),
+      child: widget.selectedPlaceName != null
+          ? Stack(
+              children: [
+                Positioned.fill(child: _canvas()),
+                if (widget.panelBuilder != null) widget.panelBuilder!(context),
+              ],
+            )
+          : LayoutBuilder(
+              builder: (context, c) => c.maxHeight < 500
+                  ? SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          SizedBox(height: 320, child: _canvas()),
+                          _controls(),
+                        ],
+                      ),
+                    )
+                  : Column(
+                      children: [
+                        Expanded(child: _canvas()),
+                        Flexible(
+                          child: SingleChildScrollView(child: _controls()),
+                        ),
+                      ],
+                    ),
+            ),
     ),
   );
 }
