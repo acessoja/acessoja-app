@@ -64,6 +64,25 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
   Widget _categoryCarousel() {
     final colors = AppColors.of(context);
     final options = <String?>[null, ...placeCategoryVisuals.keys];
+    final labelStyle = Theme.of(context).textTheme.labelLarge!
+        .copyWith(height: context.readingHeight(1.2));
+    String label(String? id) {
+      final visual = placeCategoryVisuals[id];
+      return visual == null
+          ? context.mapText('Todos', 'All')
+          : context.mapText(visual.portuguese, visual.english);
+    }
+
+    var labelHeight = 0.0;
+    for (final id in options) {
+      final painter = TextPainter(
+        text: TextSpan(text: label(id), style: labelStyle),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout(maxWidth: 118);
+      if (painter.height > labelHeight) labelHeight = painter.height;
+      painter.dispose();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -87,7 +106,7 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: 100 + MediaQuery.textScalerOf(context).scale(28),
+          height: labelHeight + 64,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: options.length,
@@ -103,6 +122,10 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
                   width: 150,
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
                       backgroundColor: selected
                           ? colors.primarySoft
                           : colors.surface,
@@ -120,12 +143,8 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
                         Icon(visual?.icon ?? Icons.apps),
                         const SizedBox(height: 8),
                         Text(
-                          visual == null
-                              ? context.mapText('Todos', 'All')
-                              : context.mapText(
-                                  visual.portuguese,
-                                  visual.english,
-                                ),
+                          label(id),
+                          style: labelStyle,
                           textAlign: TextAlign.center,
                         ),
                       ],
