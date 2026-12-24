@@ -1,3 +1,5 @@
+import 'accessibility_category_carousel.dart';
+
 import 'package:flutter/material.dart';
 
 import '../models/accessibility_catalog.dart';
@@ -18,7 +20,7 @@ String _periodLabel(BuildContext context, String value) => switch (value) {
 };
 
 /// One row per stable catalog resource, shared by map/detail/summary surfaces.
-class ResourceInformationList extends StatelessWidget {
+class ResourceInformationList extends StatefulWidget {
   const ResourceInformationList({
     super.key,
     this.information = const {},
@@ -42,6 +44,57 @@ class ResourceInformationList extends StatelessWidget {
   final String? dimensionFilter;
   final VoidCallback? onViewAll, onChanged;
   final void Function(String, Map<String, dynamic>)? onProjection;
+  @override
+  State<ResourceInformationList> createState() =>
+      _ResourceInformationListState();
+}
+
+class _ResourceInformationListState extends State<ResourceInformationList> {
+  late String _dimension = _initialDimension();
+  bool _chosen = false;
+  String _initialDimension() {
+    final preferred = widget.preferred
+        .map(AccessibilityCatalog.find)
+        .whereType<AccessibilityResource>()
+        .firstOrNull;
+    if (preferred != null) return preferred.dimension;
+    for (final entry in widget.information.entries) {
+      final resource = AccessibilityCatalog.find(entry.key);
+      if (resource != null &&
+          entry.value is Map &&
+          _hasDetails(Map<String, dynamic>.from(entry.value as Map))) {
+        return resource.dimension;
+      }
+    }
+    return AccessibilityCatalog.dimensions.keys.first;
+  }
+
+  Map<String, dynamic> get information => widget.information;
+  List<ResourceResult> get results => widget.results;
+  int? get localId => widget.localId;
+  String? get externalId => widget.externalId;
+  bool get compact => widget.compact;
+  bool get hybrid => widget.hybrid;
+  Set<String> get preferred => widget.preferred;
+  String? get dimensionFilter =>
+      widget.dimensionFilter ?? (compact ? null : _dimension);
+  VoidCallback? get onViewAll => widget.onViewAll;
+  VoidCallback? get onChanged => widget.onChanged;
+  void Function(String, Map<String, dynamic>)? get onProjection =>
+      widget.onProjection;
+
+  @override
+  void didUpdateWidget(covariant ResourceInformationList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.localId != widget.localId ||
+        oldWidget.externalId != widget.externalId) {
+      _chosen = false;
+      _dimension = _initialDimension();
+    } else if (!_chosen) {
+      _dimension = _initialDimension();
+    }
+  }
+
   Map<String, dynamic> info(String id) {
     final raw = evidenceMap(information[id]);
     final result = results.where((r) => r.id == id).firstOrNull;
@@ -110,6 +163,23 @@ class ResourceInformationList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!compact && widget.dimensionFilter == null)
+          AccessibilityCategoryCarousel(
+            categories: AccessibilityCatalog.dimensions.keys.toList(),
+            selected: _dimension,
+            onSelected: (value) => setState(() {
+              _chosen = true;
+              _dimension = value;
+            }),
+          ),
+        if (resources.isEmpty)
+          Text(
+            accountText(
+              context,
+              'Sem recursos nesta categoria.',
+              'No features in this category.',
+            ),
+          ),
         Text(
           accountText(
             context,

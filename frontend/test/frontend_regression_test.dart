@@ -1,8 +1,12 @@
 import 'discovery_fixture.dart';
+
 import 'dart:async';
+
 import 'helpers/favorite_fixture.dart';
+
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -194,9 +198,8 @@ Widget harness(
       supportedLocales: AppLocalizations.supportedLocales,
       theme: dark ? AppThemes.dark() : AppThemes.light(),
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(
-          context,
-        ).copyWith(textScaler: TextScaler.linear(scale)),
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(scale)),
         child: child!,
       ),
       home: screen,
@@ -280,38 +283,35 @@ void main() {
     expect(routePlace(place), same(place));
   });
 
-  test(
-    'evaluation preserves the existing endpoint and Portuguese wire values',
-    () async {
-      AppHttp.clearSession(); // This case verifies the preserved legacy payload.
-      late http.Request sent;
-      AppHttp.client = MockClient((request) async {
-        sent = request;
-        return http.Response('{}', 201);
-      });
-      await HttpApiService().submitEvaluation(
-        localId: 1,
-        userName: 'teste',
-        pergunta1: 'Sim',
-        pergunta2: 'Não',
-        pergunta3: 'Não sei',
-        pergunta4: 'Sim',
-        estrelas: 4,
-        comentario: 'Bom',
-      );
-      expect(sent.url.path, '/api/avaliacoes/modal-avaliacoes/');
-      expect(jsonDecode(sent.body), {
-        'local': 1,
-        'nome_usuario': 'teste',
-        'pergunta_1': 'Sim',
-        'pergunta_2': 'Não',
-        'pergunta_3': 'Não sei',
-        'pergunta_4': 'Sim',
-        'estrelas': 4,
-        'comentario': 'Bom',
-      });
-    },
-  );
+  test('evaluation preserves the existing endpoint and Portuguese wire values', () async {
+    AppHttp.clearSession(); // This case verifies the preserved legacy payload.
+    late http.Request sent;
+    AppHttp.client = MockClient((request) async {
+      sent = request;
+      return http.Response('{}', 201);
+    });
+    await HttpApiService().submitEvaluation(
+      localId: 1,
+      userName: 'teste',
+      pergunta1: 'Sim',
+      pergunta2: 'Não',
+      pergunta3: 'Não sei',
+      pergunta4: 'Sim',
+      estrelas: 4,
+      comentario: 'Bom',
+    );
+    expect(sent.url.path, '/api/avaliacoes/modal-avaliacoes/');
+    expect(jsonDecode(sent.body), {
+      'local': 1,
+      'nome_usuario': 'teste',
+      'pergunta_1': 'Sim',
+      'pergunta_2': 'Não',
+      'pergunta_3': 'Não sei',
+      'pergunta_4': 'Sim',
+      'estrelas': 4,
+      'comentario': 'Bom',
+    });
+  });
 
   testWidgets('English survey returns stable codes after review', (
     tester,
@@ -392,6 +392,13 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('detail-review')),
         250,
+        scrollable: find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            )
+            .first,
       );
       await tapVisible(tester, find.byKey(const ValueKey('detail-review')));
       await tapVisible(tester, find.byKey(const ValueKey('review-star-4')));
@@ -414,6 +421,13 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('detail-review')),
         250,
+        scrollable: find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            )
+            .first,
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('detail-review')), findsOneWidget);
@@ -646,7 +660,10 @@ void main() {
       );
       tester.view.viewInsets = const FakeViewPadding(bottom: 260);
       await tester.pumpAndSettle();
-      await tapVisible(tester, find.byKey(const ValueKey('open-discovery-filters')));
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('open-discovery-filters')),
+      );
       await tester.scrollUntilVisible(
         find.widgetWithText(ElevatedButton, 'Apply filters'),
         250,

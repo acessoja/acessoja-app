@@ -1,3 +1,4 @@
+import '../widgets/comparison_selection.dart';
 import '../models/map_place.dart';
 import '../widgets/favorite_button.dart';
 
@@ -760,6 +761,7 @@ class _SugestoesScreenState extends SafeState<SugestoesScreen> {
             ],
           ),
           const SizedBox(height: 12),
+          CompareButton(place: Map<String, dynamic>.from(place)),
           FavoriteButton(
             place: Map<String, dynamic>.from(place),
             refreshOnMount: false,

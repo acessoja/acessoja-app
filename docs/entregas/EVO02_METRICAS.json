@@ -1,0 +1,15 @@
+{
+  "base": "3ae0290a0760c355dca76441dc523fc1577772ca",
+  "mode": "flutter test debug/JIT; synthetic 20-candidate fixture; not device/GPS/network/frame measurements",
+  "warmup": 200,
+  "samples": 50,
+  "rankings_per_sample": 100,
+  "baseline": {
+    "p50_us": 87.79,
+    "p95_us": 146.53
+  },
+  "current": {
+    "p50_us": 89.76,
+    "p95_us": 154.23
+  }
+}

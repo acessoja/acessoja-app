@@ -1,3 +1,4 @@
+import 'comparison_selection.dart';
 import '../reading_presentation.dart';
 import 'favorite_button.dart';
 import 'place_feature_summary.dart';
@@ -19,6 +20,7 @@ class LocalCard extends StatelessWidget {
   final VoidCallback? onDetailsPressed;
   final VoidCallback? onReviewPressed, onRemoving;
   final bool refreshFavoriteOnMount;
+  final Set<String> comparisonCriteria;
 
   const LocalCard({
     super.key,
@@ -30,6 +32,7 @@ class LocalCard extends StatelessWidget {
     this.onReviewPressed,
     this.onRemoving,
     this.refreshFavoriteOnMount = true,
+    this.comparisonCriteria = const {},
   });
 
   @override
@@ -242,6 +245,7 @@ class LocalCard extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 8),
+            CompareButton(place: place, searchCriteria: comparisonCriteria),
             FavoriteButton(
               place: place,
               onRemoving: onRemoving,
