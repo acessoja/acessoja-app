@@ -40,11 +40,15 @@ class _CachedPlace {
 class PlacePreviewController extends ChangeNotifier {
   PlacePreviewController({
     this.service = const PlacesService(),
+    this.preferCatalog = false,
     DateTime Function()? now,
   }) : now = now ?? DateTime.now {
     AppHttp.sessionRevision.addListener(_sessionChanged);
   }
   final PlacesService service;
+
+  /// Resolve catalog associations afresh for comparison without changing map behavior.
+  final bool preferCatalog;
   final DateTime Function() now;
   final _cache = <int, _CachedPlace>{};
   final _catalogCache = <int, _CachedPlace>{};
@@ -258,7 +262,10 @@ class PlacePreviewController extends ChangeNotifier {
         ? selected.id
         : 'acessoja:${selected.internalId}';
     final same = selectedId == identity && level != PlacePanelLevel.closed;
-    final cachedSelection = selected.internalId == null
+    final effectiveId = preferCatalog && selected.catalogId != null
+        ? null
+        : selected.internalId;
+    final cachedSelection = effectiveId == null
         ? _catalogCache[selected.catalogId]
         : _cache[selected.internalId];
     final fresh =
@@ -287,7 +294,7 @@ class PlacePreviewController extends ChangeNotifier {
     }
     failed = false;
     unavailable = false;
-    final id = selected.internalId;
+    final id = effectiveId;
     final cached = id == null ? _catalogCache[selected.catalogId] : _cache[id];
     if (!force &&
         cached != null &&
@@ -385,9 +392,11 @@ class PlacePreviewController extends ChangeNotifier {
   }
 
   void _apply(MapPlace selected, Map<String, dynamic> record) {
+    final previous = {...selected.data};
+    if (preferCatalog) previous.remove('_resource_overrides');
     place = selected.isExternal
-        ? MapPlace.external({...selected.data, 'linked_local': record})
-        : MapPlace.internal({...selected.data, ...record});
+        ? MapPlace.external({...previous, 'linked_local': record})
+        : MapPlace.internal({...previous, ...record});
   }
 
   Future<void> retry() async {

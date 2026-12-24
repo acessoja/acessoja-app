@@ -1,5 +1,8 @@
+import '../widgets/comparison_selection.dart';
 import 'map_point_picker.dart';
+
 import 'package:latlong2/latlong.dart';
+
 import '../widgets/load_error.dart';
 import '../widgets/favorite_button.dart';
 import '../services/review_changes.dart';
@@ -251,9 +254,8 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
 
   Widget _buildPlaceHeader() {
     final colors = AppColors.of(context);
-    final name = getLocalDisplayName(
-      (widget.place['nome'] ?? '').toString(),
-    ).replaceAll('\n', ' ');
+    final name = getLocalDisplayName((widget.place['nome'] ?? '').toString())
+        .replaceAll('\n', ' ');
     final address = (widget.place['endereco'] ?? '').toString();
 
     return Container(
@@ -455,9 +457,8 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
                 return;
               }
               await _requestRoute(
-                PlaceRouteRequest(
-                  widget.place,
-                ).through(RouteEntrySource.details),
+                PlaceRouteRequest(widget.place)
+                    .through(RouteEntrySource.details),
               );
             },
             icon: const Icon(Icons.directions_rounded, size: 20),
@@ -723,9 +724,8 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final title = getLocalDisplayName(
-      (widget.place['nome'] ?? '').toString(),
-    ).replaceAll('\n', ' ');
+    final title = getLocalDisplayName((widget.place['nome'] ?? '').toString())
+        .replaceAll('\n', ' ');
 
     return Scaffold(
       backgroundColor: colors.pageBackground,
@@ -835,6 +835,7 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
                               ),
                             ),
                           _buildPlaceHeader(),
+                          CompareButton(place: widget.place),
                           FavoriteButton(place: widget.place),
                           _buildRatingSummary(),
                           _buildRouteButton(),

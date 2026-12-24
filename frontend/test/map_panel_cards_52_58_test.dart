@@ -1,5 +1,7 @@
 import 'discovery_fixture.dart';
+
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -21,6 +23,7 @@ import 'package:flutter_application_1/services/places_service.dart';
 import 'package:flutter_application_1/widgets/persistent_place_panel.dart';
 import 'package:flutter_application_1/widgets/resource_information_list.dart';
 import 'package:flutter_application_1/widgets/accessibility_results_card.dart';
+
 import 'map_cards_04_06_test.dart' as fixture;
 
 class ControlledPlaces extends PlacesService {
@@ -108,61 +111,82 @@ void main() {
   tearDown(() {
     AppHttp.client.close();
   });
-  testWidgets('CT-54 expanded panel scrolls immediately without geometry rebuilds per frame', (tester) async {
-    tester.view.physicalSize = const Size(390, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final c = PlacePreviewController(service: fixture.FakePreviewService());
-    addTearDown(c.dispose);
-    await c.select(MapPlace.internal(responsePlace(1)));
-    var geometryUpdates = 0;
-    await tester.pumpWidget(
-      fixture.harness(
-        Scaffold(
-          body: Stack(
-            children: [
-              const Positioned.fill(child: ColoredBox(color: Colors.grey)),
-              Positioned.fill(
-                child: PersistentPlacePanel(
-                  controller: c,
-                  distanceLabel: (_) => '',
-                  onAction: (_) {},
-                  onGeometry: (_) => geometryUpdates++,
-                  onClose: c.close,
+  testWidgets(
+    'CT-54 expanded panel scrolls immediately without geometry rebuilds per frame',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = PlacePreviewController(service: fixture.FakePreviewService());
+      addTearDown(c.dispose);
+      await c.select(MapPlace.internal(responsePlace(1)));
+      var geometryUpdates = 0;
+      await tester.pumpWidget(
+        fixture.harness(
+          Scaffold(
+            body: Stack(
+              children: [
+                const Positioned.fill(child: ColoredBox(color: Colors.grey)),
+                Positioned.fill(
+                  child: PersistentPlacePanel(
+                    controller: c,
+                    distanceLabel: (_) => '',
+                    onAction: (_) {},
+                    onGeometry: (_) => geometryUpdates++,
+                    onClose: c.close,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await fixture.tapVisible(tester, find.byKey(const ValueKey('preview-details')));
-    expect(c.level, PlacePanelLevel.expanded);
-    await tester.pumpAndSettle();
-    for (final dimension in [
-      'physical', 'visual', 'hearing', 'sensory', 'cognitive', 'communication',
-    ]) {
-      expect(find.byKey(ValueKey('panel-dimension-$dimension')), findsOneWidget);
-    }
-    await fixture.tapVisible(
-      tester,
-      find.byKey(const ValueKey('panel-dimension-sensory')),
-    );
-    expect(
-      tester.widget<AccessibilityResultsCard>(find.byType(AccessibilityResultsCard)).dimensionFilter,
-      'sensory',
-    );
-    final geometryAfterExpansion = geometryUpdates;
-    final scroll = find.byKey(const ValueKey('map-preview-scroll'));
-    expect(tester.widget<SingleChildScrollView>(scroll).controller, isNotNull);
-    await tester.drag(scroll, const Offset(0, -360));
-    await tester.pumpAndSettle();
-    expect(c.scrollOffset, greaterThan(0));
-    expect(geometryUpdates, geometryAfterExpansion);
-    expect(tester.takeException(), isNull);
-  });
+      );
+      await tester.pumpAndSettle();
+      await fixture.tapVisible(
+        tester,
+        find.byKey(const ValueKey('preview-details')),
+      );
+      expect(c.level, PlacePanelLevel.expanded);
+      await tester.pumpAndSettle();
+      for (final dimension in [
+        'physical',
+        'visual',
+        'hearing',
+        'sensory',
+        'cognitive',
+        'communication',
+      ]) {
+        expect(
+          find.byKey(ValueKey('panel-dimension-$dimension')),
+          findsOneWidget,
+        );
+      }
+      await fixture.tapVisible(
+        tester,
+        find.byKey(const ValueKey('panel-dimension-sensory')),
+      );
+      expect(
+        tester
+            .widget<AccessibilityResultsCard>(
+              find.byType(AccessibilityResultsCard),
+            )
+            .dimensionFilter,
+        'sensory',
+      );
+      final geometryAfterExpansion = geometryUpdates;
+      final scroll = find.byKey(const ValueKey('map-preview-scroll'));
+      expect(
+        tester.widget<SingleChildScrollView>(scroll).controller,
+        isNotNull,
+      );
+      await tester.drag(scroll, const Offset(0, -360));
+      await tester.pumpAndSettle();
+      expect(c.scrollOffset, greaterThan(0));
+      expect(geometryUpdates, geometryAfterExpansion);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'CT-20 CT-32 real editor cancellation restores selected panel without duplicate writes',
     (tester) async {
@@ -228,7 +252,10 @@ void main() {
       final center = map.camera.center, zoom = map.camera.zoom;
       await tester.tap(find.byKey(const ValueKey('map-open-search')));
       await tester.pumpAndSettle();
-      await fixture.tapVisible(tester, find.byKey(const ValueKey('open-discovery-filters')));
+      await fixture.tapVisible(
+        tester,
+        find.byKey(const ValueKey('open-discovery-filters')),
+      );
       await fixture.tapVisible(
         tester,
         find.byKey(const ValueKey('filter-category-cafeteria')),
@@ -271,138 +298,120 @@ void main() {
       expect(controller.back(), isFalse);
     },
   );
-  test(
-    'CT-15 CT-16 A B A replies and closed/disposed results cannot reopen selection',
-    () async {
-      final service = ControlledPlaces();
-      final controller = PlacePreviewController(service: service);
-      addTearDown(controller.dispose);
-      final a = controller.select(MapPlace.internal(responsePlace(1)));
-      final b = controller.select(MapPlace.internal(responsePlace(2)));
-      final a2 = controller.select(MapPlace.internal(responsePlace(1)));
-      service.requests[1].$2.complete({...responsePlace(2), 'nome': 'B late'});
-      await b;
-      service.requests[0].$2.complete({
-        ...responsePlace(1),
-        'nome': 'A obsolete',
-      });
-      await a;
-      expect(controller.place!.name, 'Local 1');
-      service.requests[2].$2.complete({
-        ...responsePlace(1),
-        'nome': 'A current',
-      });
-      await a2;
-      expect(controller.place!.name, 'A current');
-      final pending = controller.select(MapPlace.internal(responsePlace(3)));
-      controller.close();
-      service.requests.last.$2.complete(responsePlace(3));
-      await pending;
-      expect(controller.visible, isFalse);
-      expect(controller.place, isNull);
-    },
-  );
-  test(
-    'CT-19 CT-20 CT-24 CT-26 returning operation cannot replace B; linked identity is canonical',
-    () async {
-      final c = PlacePreviewController(service: fixture.FakePreviewService());
-      addTearDown(c.dispose);
-      await c.select(MapPlace.internal(responsePlace(1)));
-      c.expand();
-      c.rememberOffset(70);
-      final ticket = c.capture()!;
-      await c.select(MapPlace.internal(responsePlace(2)));
-      expect(c.restore(ticket), isFalse);
-      expect(c.selectedId, 'acessoja:2');
-      await c.select(
-        MapPlace.external({
-          ...fixture.osm(linked: 2),
-          'linked_local': responsePlace(2),
-        }),
-      );
-      expect(c.selectedId, 'acessoja:2');
-      expect(c.reviewTarget!['id_local'], 2);
-    },
-  );
-  test(
-    'CT-23 CT-30 session change clears old data and rejects an old return ticket',
-    () async {
-      final service = ControlledPlaces();
-      final controller = PlacePreviewController(service: service);
-      addTearDown(controller.dispose);
-      final load = controller.select(MapPlace.internal(responsePlace(1)));
-      service.requests[0].$2.complete({
-        ...responsePlace(1),
-        'private_data': 'ACCOUNT_A',
-        'accessibility': {
-          'rampa_acesso': {'state': 'presence_reported'},
-        },
-      });
-      await load;
-      final ticket = controller.capture()!;
-      AppHttp.token = 'synthetic-new-session';
-      expect(controller.place!.data.containsKey('private_data'), isFalse);
-      expect(
-        controller.place!.accessibility('rampa_acesso'),
-        AccessibilityValue.unknown,
-      );
-      expect(
-        controller.place!.accessibilityInformation.values.every(
-          (v) => (v['evidence'] as List).isEmpty,
-        ),
-        isTrue,
-      );
-      expect(controller.owns(ticket), isFalse);
-      expect(controller.level, PlacePanelLevel.compact);
-      service.requests.last.$2.complete({
-        ...responsePlace(1),
-        'nome': 'Public new session',
-      });
-      await Future<void>.delayed(Duration.zero);
-      expect(controller.place!.name, 'Public new session');
-    },
-  );
-  test(
-    'CT-24 linked registration completion never hands a new B selection to the caller',
-    () async {
-      final service = ControlledPlaces();
-      final c = PlacePreviewController(service: service);
-      addTearDown(c.dispose);
-      await c.select(
-        MapPlace.external({'external_id': 'osm:node:1', 'nome': 'A'}),
-      );
-      final original = c.capture()!;
-      final registration = c.reconcile(
-        MapPlace.internal(responsePlace(1)),
-        original,
-      );
-      final b = c.select(MapPlace.internal(responsePlace(2)));
-      service.requests[0].$2.complete(responsePlace(1));
-      expect(await registration, isNull);
-      service.requests[1].$2.complete(responsePlace(2));
-      await b;
-      expect(c.selectedId, 'acessoja:2');
-    },
-  );
-  test(
-    'CT-29 access revoked removes content; retry can restore only a confirmed record',
-    () async {
-      final service = fixture.FakePreviewService()
-        ..response = (_) async => throw const PlacesException('gone', 404);
-      final c = PlacePreviewController(service: service);
-      addTearDown(c.dispose);
-      await c.select(
-        MapPlace.internal({...responsePlace(1), 'comentario': 'private old'}),
-      );
-      expect(c.unavailable, isTrue);
-      expect(c.place!.data.containsKey('comentario'), isFalse);
-      expect(c.reviewTarget, isNull);
-      service.response = (id) async => responsePlace(id);
-      await c.retry();
-      expect(c.unavailable, isFalse);
-      expect(c.place!.name, 'Local 1');
-    },
-  );
+  test('CT-15 CT-16 A B A replies and closed/disposed results cannot reopen selection', () async {
+    final service = ControlledPlaces();
+    final controller = PlacePreviewController(service: service);
+    addTearDown(controller.dispose);
+    final a = controller.select(MapPlace.internal(responsePlace(1)));
+    final b = controller.select(MapPlace.internal(responsePlace(2)));
+    final a2 = controller.select(MapPlace.internal(responsePlace(1)));
+    service.requests[1].$2.complete({...responsePlace(2), 'nome': 'B late'});
+    await b;
+    service.requests[0].$2.complete({
+      ...responsePlace(1),
+      'nome': 'A obsolete',
+    });
+    await a;
+    expect(controller.place!.name, 'Local 1');
+    service.requests[2].$2.complete({...responsePlace(1), 'nome': 'A current'});
+    await a2;
+    expect(controller.place!.name, 'A current');
+    final pending = controller.select(MapPlace.internal(responsePlace(3)));
+    controller.close();
+    service.requests.last.$2.complete(responsePlace(3));
+    await pending;
+    expect(controller.visible, isFalse);
+    expect(controller.place, isNull);
+  });
+  test('CT-19 CT-20 CT-24 CT-26 returning operation cannot replace B; linked identity is canonical', () async {
+    final c = PlacePreviewController(service: fixture.FakePreviewService());
+    addTearDown(c.dispose);
+    await c.select(MapPlace.internal(responsePlace(1)));
+    c.expand();
+    c.rememberOffset(70);
+    final ticket = c.capture()!;
+    await c.select(MapPlace.internal(responsePlace(2)));
+    expect(c.restore(ticket), isFalse);
+    expect(c.selectedId, 'acessoja:2');
+    await c.select(
+      MapPlace.external({
+        ...fixture.osm(linked: 2),
+        'linked_local': responsePlace(2),
+      }),
+    );
+    expect(c.selectedId, 'acessoja:2');
+    expect(c.reviewTarget!['id_local'], 2);
+  });
+  test('CT-23 CT-30 session change clears old data and rejects an old return ticket', () async {
+    final service = ControlledPlaces();
+    final controller = PlacePreviewController(service: service);
+    addTearDown(controller.dispose);
+    final load = controller.select(MapPlace.internal(responsePlace(1)));
+    service.requests[0].$2.complete({
+      ...responsePlace(1),
+      'private_data': 'ACCOUNT_A',
+      'accessibility': {
+        'rampa_acesso': {'state': 'presence_reported'},
+      },
+    });
+    await load;
+    final ticket = controller.capture()!;
+    AppHttp.token = 'synthetic-new-session';
+    expect(controller.place!.data.containsKey('private_data'), isFalse);
+    expect(
+      controller.place!.accessibility('rampa_acesso'),
+      AccessibilityValue.unknown,
+    );
+    expect(
+      controller.place!.accessibilityInformation.values.every(
+        (v) => (v['evidence'] as List).isEmpty,
+      ),
+      isTrue,
+    );
+    expect(controller.owns(ticket), isFalse);
+    expect(controller.level, PlacePanelLevel.compact);
+    service.requests.last.$2.complete({
+      ...responsePlace(1),
+      'nome': 'Public new session',
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.place!.name, 'Public new session');
+  });
+  test('CT-24 linked registration completion never hands a new B selection to the caller', () async {
+    final service = ControlledPlaces();
+    final c = PlacePreviewController(service: service);
+    addTearDown(c.dispose);
+    await c.select(
+      MapPlace.external({'external_id': 'osm:node:1', 'nome': 'A'}),
+    );
+    final original = c.capture()!;
+    final registration = c.reconcile(
+      MapPlace.internal(responsePlace(1)),
+      original,
+    );
+    final b = c.select(MapPlace.internal(responsePlace(2)));
+    service.requests[0].$2.complete(responsePlace(1));
+    expect(await registration, isNull);
+    service.requests[1].$2.complete(responsePlace(2));
+    await b;
+    expect(c.selectedId, 'acessoja:2');
+  });
+  test('CT-29 access revoked removes content; retry can restore only a confirmed record', () async {
+    final service = fixture.FakePreviewService()
+      ..response = (_) async => throw const PlacesException('gone', 404);
+    final c = PlacePreviewController(service: service);
+    addTearDown(c.dispose);
+    await c.select(
+      MapPlace.internal({...responsePlace(1), 'comentario': 'private old'}),
+    );
+    expect(c.unavailable, isTrue);
+    expect(c.place!.data.containsKey('comentario'), isFalse);
+    expect(c.reviewTarget, isNull);
+    service.response = (id) async => responsePlace(id);
+    await c.retry();
+    expect(c.unavailable, isFalse);
+    expect(c.place!.name, 'Local 1');
+  });
   test(
     'CT-31 route ticket has real destination and retains section and origin',
     () async {
@@ -445,52 +454,46 @@ void main() {
       expect(evidenceDate('2026-10-31T23:30:00-03:00'), isNotNull);
     },
   );
-  test(
-    'CT-35 CT-41 CT-42 CT-44 CT-47 geometry retains distinct IDs and offsets coincident targets',
-    () {
-      final places = [
-        MapPlace.internal({
-          ...responsePlace(42),
-          'latitude': 0,
-          'longitude': 0,
-        }),
-        MapPlace.external({
-          'external_id': '42',
-          'latitude': 0,
-          'longitude': 0,
-          'nome': 'External same number',
-        }),
-        MapPlace.external({
-          'external_id': 'osm:node:other',
-          'latitude': 0,
-          'longitude': 0,
-        }),
-        MapPlace.internal({'id_local': 50, 'nome': 'No coordinates'}),
-      ];
-      final rows = layoutPlaceMarkers(
-        places: places,
-        center: const LatLng(0, 0),
-        zoom: 18,
-        size: const Size(600, 400),
-        measure: (_) => const Size(100, 18),
-        reserved: [const Rect.fromLTWH(200, 100, 200, 200)],
-      );
-      final members = rows.expand((row) => row.members).toList();
-      expect(members.map((place) => place.id).toSet(), {
-        'acessoja:42',
-        '42',
-        'osm:node:other',
-      });
-      expect(members, hasLength(3));
-      expect(rows.every((row) => row.members.length == 1), isTrue);
-      expect(rows.where((row) => row.hasVisualOffset), hasLength(2));
-      expect(
-        rows.singleWhere((row) => row.place.id == 'acessoja:42')
-            .containsSelection('acessoja:42'),
-        isTrue,
-      );
-    },
-  );
+  test('CT-35 CT-41 CT-42 CT-44 CT-47 geometry retains distinct IDs and offsets coincident targets', () {
+    final places = [
+      MapPlace.internal({...responsePlace(42), 'latitude': 0, 'longitude': 0}),
+      MapPlace.external({
+        'external_id': '42',
+        'latitude': 0,
+        'longitude': 0,
+        'nome': 'External same number',
+      }),
+      MapPlace.external({
+        'external_id': 'osm:node:other',
+        'latitude': 0,
+        'longitude': 0,
+      }),
+      MapPlace.internal({'id_local': 50, 'nome': 'No coordinates'}),
+    ];
+    final rows = layoutPlaceMarkers(
+      places: places,
+      center: const LatLng(0, 0),
+      zoom: 18,
+      size: const Size(600, 400),
+      measure: (_) => const Size(100, 18),
+      reserved: [const Rect.fromLTWH(200, 100, 200, 200)],
+    );
+    final members = rows.expand((row) => row.members).toList();
+    expect(members.map((place) => place.id).toSet(), {
+      'acessoja:42',
+      '42',
+      'osm:node:other',
+    });
+    expect(members, hasLength(3));
+    expect(rows.every((row) => row.members.length == 1), isTrue);
+    expect(rows.where((row) => row.hasVisualOffset), hasLength(2));
+    expect(
+      rows
+          .singleWhere((row) => row.place.id == 'acessoja:42')
+          .containsSelection('acessoja:42'),
+      isTrue,
+    );
+  });
   testWidgets(
     'CT-01 CT-02 CT-03 V3 resources are grouped and divergence remains visible',
     (tester) async {
@@ -532,14 +535,26 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(ExpansionTile), findsNWidgets(AccessibilityCatalog.resources.length));
+      final physical = AccessibilityCatalog.resources
+          .where((r) => r.dimension == 'physical')
+          .length;
+      expect(find.byType(ExpansionTile), findsNWidgets(physical));
       expect(find.text('Presença relatada'), findsOneWidget);
       expect(find.text('Ausência relatada'), findsOneWidget);
       expect(find.text('Recurso com limitações relatadas'), findsOneWidget);
       expect(find.text('Informado como não aplicável'), findsOneWidget);
+      expect(find.text('Informação desconhecida'), findsNWidgets(physical - 4));
+      await fixture.tapVisible(
+        tester,
+        find.byKey(const ValueKey('accessibility-category-visual')),
+      );
       expect(
-        find.text('Informação desconhecida'),
-        findsNWidgets(AccessibilityCatalog.resources.length - 5),
+        find.byKey(const ValueKey('resource-information-sinalizacao_visual')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('resource-information-rampa_acesso')),
+        findsNothing,
       );
     },
   );

@@ -439,11 +439,17 @@ void main() {
           )
           .dy;
       expect(first, lessThan(other));
-      for (final id in AccessibilityCatalog.ids) {
-        expect(
-          find.byKey(ValueKey('resource-information-$id')),
-          findsOneWidget,
+      for (final dimension in AccessibilityCatalog.dimensions.keys) {
+        await f.tap(
+          tester,
+          find.byKey(ValueKey('accessibility-category-$dimension')),
         );
+        for (final resource in AccessibilityCatalog.resources) {
+          expect(
+            find.byKey(ValueKey('resource-information-${resource.id}')),
+            resource.dimension == dimension ? findsOneWidget : findsNothing,
+          );
+        }
       }
     },
   );
@@ -506,7 +512,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey('unknown-resource-group-all')),
+        find.byKey(const ValueKey('unknown-resource-group-visual')),
         findsOneWidget,
       );
       expect(

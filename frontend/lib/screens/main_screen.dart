@@ -1,3 +1,5 @@
+import '../widgets/comparison_selection.dart';
+
 import 'dart:math' as math;
 
 import '../services/discovery_controller.dart';
@@ -3303,6 +3305,9 @@ class _MainScreenState extends SafeState<MainScreen>
 
   @override
   Widget build(BuildContext context) {
+    ComparisonScope.maybeOf(context)?.routeHandler = _requestsFrom(
+      AppHttp.sessionRevision.value,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _statusUpdates.value++;
     });

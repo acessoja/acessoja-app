@@ -14,10 +14,12 @@ class VisitCriteriaDialog extends StatefulWidget {
     super.key,
     required this.initial,
     required this.search,
+    this.forComparison = false,
   });
 
   final VisitCriteria? initial;
   final Set<String> search;
+  final bool forComparison;
 
   @override
   State<VisitCriteriaDialog> createState() => _VisitCriteriaDialogState();
@@ -70,18 +72,33 @@ class _VisitCriteriaDialogState extends State<VisitCriteriaDialog> {
       final valid = revision == _session;
       return AlertDialog(
         scrollable: true,
-        title: Text(context.mapText('Critérios da visita', 'Visit criteria')),
+        title: Text(
+          widget.forComparison
+              ? context.mapText(
+                  'Critérios da comparação',
+                  'Comparison criteria',
+                )
+              : context.mapText('Critérios da visita', 'Visit criteria'),
+        ),
         content: !valid
             ? Text(context.mapText('A sessão mudou.', 'The session changed.'))
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final (source, pt, en) in [
-                    (
-                      VisitSource.search,
-                      'Usar critérios da busca',
-                      'Use search criteria',
+                  if (widget.forComparison)
+                    Text(
+                      context.mapText(
+                        'Seu perfil e os filtros da busca não serão alterados.',
+                        'Your profile and search filters stay unchanged.',
+                      ),
                     ),
+                  for (final (source, pt, en) in [
+                    if (!widget.forComparison || widget.search.isNotEmpty)
+                      (
+                        VisitSource.search,
+                        'Usar critérios da busca',
+                        'Use search criteria',
+                      ),
                     if (AppHttp.authenticated)
                       (
                         VisitSource.preferences,
@@ -90,8 +107,12 @@ class _VisitCriteriaDialogState extends State<VisitCriteriaDialog> {
                       ),
                     (
                       VisitSource.temporary,
-                      'Escolher para esta visita',
-                      'Choose for this visit',
+                      widget.forComparison
+                          ? 'Escolher para esta comparação'
+                          : 'Escolher para esta visita',
+                      widget.forComparison
+                          ? 'Choose for this comparison'
+                          : 'Choose for this visit',
                     ),
                   ])
                     TextButton(
