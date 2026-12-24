@@ -300,6 +300,7 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
                   final place = model.toMap();
                   return LocalCard(
                     place: place,
+                    comparisonCriteria: _filters.resources,
                     distanceLabel: placeDistanceLabel(
                       context,
                       model,
@@ -313,9 +314,8 @@ class _ExplorarScreenState extends State<ExplorarScreen> {
                               ? Navigator.pop(context, place)
                               : dispatchRouteRequest(
                                   context,
-                                  PlaceRouteRequest(
-                                    place,
-                                  ).through(RouteEntrySource.explore),
+                                  PlaceRouteRequest(place)
+                                      .through(RouteEntrySource.explore),
                                   widget.onRouteRequested,
                                 ),
                     onDetailsPressed: () => _detail(place),

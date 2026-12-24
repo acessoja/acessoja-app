@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,32 @@ const place = {
   'nome': 'Biblioteca Comunitária',
   'endereco': 'Rua do local',
 };
+
+Future<void> expectAcrossCategories(WidgetTester tester, Finder states) async {
+  for (final dimension in AccessibilityCatalog.dimensions.keys) {
+    final category = find.byKey(ValueKey('accessibility-category-$dimension'));
+    await tester.ensureVisible(category);
+    await tester.pumpAndSettle();
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    expect(
+      states,
+      findsNWidgets(
+        AccessibilityCatalog.resources
+            .where((r) => r.dimension == dimension)
+            .length,
+      ),
+    );
+  }
+  final physical = find.byKey(
+    const ValueKey('accessibility-category-physical'),
+  );
+  await tester.ensureVisible(physical);
+  await tester.pumpAndSettle();
+  await tester.tap(physical);
+  await tester.pumpAndSettle();
+}
+
 Map<String, dynamic> resultsJson({String vote = 'unknown', int legacy = 0}) => {
   'version': 3,
   'people': 1 + legacy,
@@ -64,9 +91,8 @@ Widget harness(
     supportedLocales: AppLocalizations.supportedLocales,
     theme: dark ? AppThemes.dark() : AppThemes.light(),
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(
-        context,
-      ).copyWith(textScaler: TextScaler.linear(scale)),
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(scale)),
       child: child!,
     ),
     home: child,
@@ -525,9 +551,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(
+      await expectAcrossCategories(
+        tester,
         find.textContaining('Há relatos diferentes sobre este recurso'),
-        findsNWidgets(AccessibilityCatalog.resources.length),
       );
       await tapVisible(
         tester,
@@ -570,7 +596,7 @@ void main() {
         find.byKey(const ValueKey('resource-results-retry')),
       );
       expect(
-        find.byKey(const ValueKey('unknown-resource-group-all')),
+        find.byKey(const ValueKey('unknown-resource-group-physical')),
         findsOneWidget,
       );
     },
@@ -601,9 +627,9 @@ void main() {
       await tester.pumpAndSettle();
       old.complete(AccessibilityResults.fromJson(resultsJson(vote: 'yes')));
       await tester.pumpAndSettle();
-      expect(
+      await expectAcrossCategories(
+        tester,
         find.textContaining('Ausência relatada'),
-        findsNWidgets(AccessibilityCatalog.resources.length),
       );
       expect(find.textContaining('Presença relatada'), findsNothing);
       final pending = Completer<AccessibilityResults>();
@@ -707,7 +733,7 @@ void main() {
       await tester.pumpWidget(screen(0));
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('unknown-resource-group-all')),
+        find.byKey(const ValueKey('unknown-resource-group-physical')),
         findsOneWidget,
       );
       expect(find.text('Poucas avaliações'), findsNothing);
@@ -715,9 +741,9 @@ void main() {
           AccessibilityResults.fromJson(resultsJson(vote: 'yes'));
       await tester.pumpWidget(screen(1));
       await tester.pumpAndSettle();
-      expect(
+      await expectAcrossCategories(
+        tester,
         find.textContaining('Presença relatada'),
-        findsNWidgets(AccessibilityCatalog.resources.length),
       );
       await tapVisible(
         tester,

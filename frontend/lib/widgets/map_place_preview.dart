@@ -1,3 +1,6 @@
+import 'accessibility_category_carousel.dart';
+import 'comparison_selection.dart';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -9,7 +12,6 @@ import '../models/accessibility_compatibility.dart';
 import '../models/place_category.dart';
 import '../models/evidence.dart';
 import '../models/accessibility_catalog.dart';
-import '../models/accessibility_survey_v3.dart';
 import '../services/place_preview_controller.dart';
 import '../services/app_http.dart';
 import 'favorite_button.dart';
@@ -91,6 +93,13 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
   @override
   void initState() {
     super.initState();
+    _accessibilityDimension =
+        widget.preferredResources
+            .map(AccessibilityCatalog.find)
+            .whereType<AccessibilityResource>()
+            .firstOrNull
+            ?.dimension ??
+        AccessibilityCatalog.dimensions.keys.first;
     AppHttp.sessionRevision.addListener(_sessionChanged);
   }
 
@@ -289,9 +298,8 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: categoryVisual(
-                      p.category,
-                    ).color.withValues(alpha: .12),
+                    color: categoryVisual(p.category).color
+                        .withValues(alpha: .12),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: ExcludeSemantics(
@@ -314,9 +322,8 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                         context.placeName(p),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),
@@ -349,9 +356,8 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   context.placeSubtype(p),
                 ].where((value) => value.trim().isNotEmpty).toSet().join(' · '),
                 key: const ValueKey('preview-subcategory'),
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(color: colors.muted),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: colors.muted),
               ),
             ),
             if (p.address.trim().isNotEmpty)
@@ -376,9 +382,8 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   'Endereço não informado',
                   'Address not provided',
                 ),
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: colors.muted),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: colors.muted),
               ),
             if (widget.outsideResults)
               Semantics(
@@ -390,6 +395,10 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   ),
                 ),
               ),
+            CompareButton(
+              place: widget.place,
+              searchCriteria: widget.matchResources,
+            ),
             if (widget.coordinator?.unavailable == true) ...[
               Text(
                 context.mapText(
@@ -963,101 +972,15 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
   }
 
   Widget _dimensionOverview(BuildContext context, MapPlace place) {
-    const icons = {
-      'physical': Icons.accessible_forward,
-      'visual': Icons.visibility_outlined,
-      'hearing': Icons.hearing_outlined,
-      'sensory': Icons.pan_tool_alt_outlined,
-      'cognitive': Icons.psychology_outlined,
-      'communication': Icons.chat_bubble_outline,
-    };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 12, bottom: 4),
-          child: Semantics(
-            header: true,
-            child: Text(
-              context.mapText('Resumo por dimensão', 'Summary by dimension'),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-        ),
-        Text(
-          context.mapText(
-            'Uma dimensão pode reunir presenças relatadas, barreiras e informações desconhecidas.',
-            'A dimension can include reported features, barriers and unknown information.',
-          ),
-        ),
-        Column(
-          children: [
-            for (final dimension
-                in SurveyV3Contract.dimensions.keys.cast<String>())
-              Builder(
-                builder: (context) {
-                  final selected = _accessibilityDimension == dimension;
-                  final label = AccessibilityCatalog.dimensionLabel(
-                    context,
-                    dimension,
-                  );
-                  final scheme = Theme.of(context).colorScheme;
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Semantics(
-                      button: true,
-                      selected: selected,
-                      label: label,
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton(
-                          key: ValueKey('panel-dimension-$dimension'),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(48, 58),
-                            alignment: AlignmentDirectional.centerStart,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            backgroundColor: selected
-                                ? scheme.primaryContainer
-                                : null,
-                            side: BorderSide(
-                              color: selected
-                                  ? scheme.primary
-                                  : scheme.outlineVariant,
-                              width: selected ? 2 : 1,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                          onPressed: () => setState(
-                            () => _accessibilityDimension = dimension,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                icons[dimension],
-                                color: selected ? scheme.primary : null,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(child: Text(label, softWrap: true)),
-                              if (selected)
-                                Icon(Icons.check_circle, color: scheme.primary)
-                              else
-                                const Icon(Icons.chevron_right),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-          ],
-        ),
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: AccessibilityCategoryCarousel(
+        categories: AccessibilityCatalog.dimensions.keys.toList(),
+        selected: _accessibilityDimension,
+        keyPrefix: 'panel-dimension',
+        onSelected: (dimension) =>
+            setState(() => _accessibilityDimension = dimension),
+      ),
     );
   }
 }

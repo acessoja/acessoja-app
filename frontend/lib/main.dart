@@ -1,7 +1,13 @@
+import 'services/comparison_controller.dart';
+import 'widgets/comparison_selection.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import 'screens/session_gate.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'app_preferences.dart';
 import 'reading_presentation.dart';
 import 'widgets/accessibility_host.dart';
@@ -50,6 +56,7 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   late final AppThemeController _themeController;
+  final _comparison = ComparisonController();
   final _favorites = FavoritesController();
   final _position = CurrentPosition();
   final _navigator = GlobalKey<NavigatorState>();
@@ -69,6 +76,7 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
+    _comparison.dispose();
     _position.dispose();
     _favorites.dispose();
     _themeController.dispose();
@@ -148,7 +156,18 @@ class _MyAppState extends State<MyApp> {
                             navigatorKey: _navigator,
                             preferences: widget.preferences,
                             observer: _accessibilityRoutes,
-                            child: navigator!,
+                            child: ComparisonScope(
+                              controller: _comparison,
+                              child: Column(
+                                children: [
+                                  Expanded(child: navigator!),
+                                  ComparisonBar(
+                                    controller: _comparison,
+                                    navigator: _navigator,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       );
