@@ -4,6 +4,7 @@ import '../l10n/map_strings.dart';
 import '../models/accessibility_catalog.dart';
 import '../services/accessibility_preferences_service.dart';
 import '../services/app_http.dart';
+import 'accessibility_category_carousel.dart';
 
 enum VisitSource { search, preferences, temporary }
 
@@ -15,11 +16,13 @@ class VisitCriteriaDialog extends StatefulWidget {
     required this.initial,
     required this.search,
     this.forComparison = false,
+    this.categorized = false,
   });
 
   final VisitCriteria? initial;
   final Set<String> search;
   final bool forComparison;
+  final bool categorized;
 
   @override
   State<VisitCriteriaDialog> createState() => _VisitCriteriaDialogState();
@@ -32,6 +35,7 @@ class _VisitCriteriaDialogState extends State<VisitCriteriaDialog> {
   late final Set<String> _essential = {...?widget.initial?.$3};
   bool _loading = false;
   bool _failed = false;
+  String _category = 'physical';
 
   Future<void> _choose(VisitSource source) async {
     setState(() {
@@ -127,10 +131,17 @@ class _VisitCriteriaDialogState extends State<VisitCriteriaDialog> {
                         'Could not load preferences.',
                       ),
                     ),
+                  if (!_loading && !_failed && widget.categorized)
+                    AccessibilityCategoryCarousel(
+                      categories: AccessibilityCatalog.dimensions.keys.toList(),
+                      selected: _category,
+                      onSelected: (value) => setState(() => _category = value),
+                    ),
                   if (!_loading && !_failed)
                     for (final resource in AccessibilityCatalog.resources)
-                      if (_source == VisitSource.temporary ||
-                          _resources.contains(resource.id)) ...[
+                      if ((!widget.categorized || resource.dimension == _category) &&
+                          (_source == VisitSource.temporary ||
+                              _resources.contains(resource.id))) ...[
                         if (_source == VisitSource.temporary)
                           CheckboxListTile(
                             title: Text(resource.name(context)),

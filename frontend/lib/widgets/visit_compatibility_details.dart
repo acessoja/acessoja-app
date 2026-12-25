@@ -17,6 +17,7 @@ class VisitCompatibilityDetails extends StatelessWidget {
     required this.source,
     this.onProjection,
     this.onChanged,
+    this.essentialFirst = false,
   });
 
   final MapPlace place;
@@ -24,6 +25,7 @@ class VisitCompatibilityDetails extends StatelessWidget {
   final VisitSource? source;
   final void Function(String, Map<String, dynamic>)? onProjection;
   final VoidCallback? onChanged;
+  final bool essentialFirst;
 
   @override
   Widget build(BuildContext context) {
@@ -63,23 +65,30 @@ class VisitCompatibilityDetails extends StatelessWidget {
             'Chosen for this visit',
           ),
         }),
-        for (final (pt, en, states) in groups)
-          if (result.items.any((item) => states.contains(item.state))) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Semantics(
-                header: true,
-                child: Text(
-                  context.mapText(pt, en),
-                  style: Theme.of(context).textTheme.titleSmall,
+        for (final essential in essentialFirst ? [true, false] : [null])
+          for (final (pt, en, states) in groups)
+            if (result.items.any(
+              (item) =>
+                  states.contains(item.state) &&
+                  (essential == null || item.essential == essential),
+            )) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    context.mapText(pt, en),
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
                 ),
               ),
-            ),
-            for (final item in result.items.where(
-              (item) => states.contains(item.state),
-            ))
-              _row(context, item),
-          ],
+              for (final item in result.items.where(
+                (item) =>
+                    states.contains(item.state) &&
+                    (essential == null || item.essential == essential),
+              ))
+                _row(context, item),
+            ],
       ],
     );
   }

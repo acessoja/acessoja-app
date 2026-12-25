@@ -1,5 +1,7 @@
 import 'accessibility_category_carousel.dart';
 import 'comparison_selection.dart';
+import '../screens/visit_plan_screen.dart';
+import '../navigation.dart';
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -49,8 +51,10 @@ class MapPlacePreview extends StatefulWidget {
     this.onSearchPressed,
     this.onPickPointPressed,
     this.externalNavigation = const ExternalNavigation(),
+    this.onPlanRouteRequested,
   });
   final Map<String, dynamic> place;
+  final RouteRequestHandler? onPlanRouteRequested;
   final ExternalNavigation externalNavigation;
   final String distanceLabel;
   final VoidCallback onDetailsPressed;
@@ -291,6 +295,19 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            TextButton.icon(
+              icon: const Icon(Icons.event_note_outlined),
+              label: Text(context.mapText('Planejar visita', 'Plan a visit')),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => VisitPlanScreen(
+                    place: p,
+                    onRouteRequested: widget.onPlanRouteRequested,
+                  ),
+                ),
+              ),
+            ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -298,8 +315,9 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: categoryVisual(p.category).color
-                        .withValues(alpha: .12),
+                    color: categoryVisual(
+                      p.category,
+                    ).color.withValues(alpha: .12),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: ExcludeSemantics(
@@ -322,8 +340,9 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                         context.placeName(p),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
@@ -356,8 +375,9 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   context.placeSubtype(p),
                 ].where((value) => value.trim().isNotEmpty).toSet().join(' · '),
                 key: const ValueKey('preview-subcategory'),
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: colors.muted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: colors.muted),
               ),
             ),
             if (p.address.trim().isNotEmpty)
@@ -382,8 +402,9 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   'Endereço não informado',
                   'Address not provided',
                 ),
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: colors.muted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
             if (widget.outsideResults)
               Semantics(
