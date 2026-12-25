@@ -9,6 +9,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'own_reports_screen.dart';
+import 'notifications_screen.dart';
+import '../widgets/notification_bell.dart';
 import '../services/app_http.dart';
 import '../media/media_cache.dart';
 
@@ -411,6 +413,7 @@ class _SettingsScreenState extends SafeState<SettingsScreen> {
       backgroundColor: colors.pageBackground,
       appBar: AppBar(
         actions: [
+          NotificationBell(onRouteRequested: widget.onRouteRequested),
           // Com o botão flutuante visível, este atalho seria repetido.
           if (PreferencesScope.maybeOf(context)?.showAccessibilityButton ==
               false)
@@ -555,6 +558,24 @@ class _SettingsScreenState extends SafeState<SettingsScreen> {
                               ),
                               onTap: () =>
                                   _navigateTo(const OwnReportsScreen()),
+                            ),
+                            _menuTile(
+                              icon: Icons.notifications_outlined,
+                              label: notificationText(
+                                context,
+                                'Notificações',
+                                'Notifications',
+                              ),
+                              description: notificationText(
+                                context,
+                                'Avisos privados e preferências',
+                                'Private notices and preferences',
+                              ),
+                              onTap: () => _navigateTo(
+                                NotificationsScreen(
+                                  onRouteRequested: widget.onRouteRequested,
+                                ),
+                              ),
                             ),
                             _menuTile(
                               icon: Icons.lock_outline_rounded,

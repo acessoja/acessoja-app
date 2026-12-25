@@ -10,6 +10,7 @@ from .views import LoginAPIView
 from .health import LivenessView, ReadinessView
 
 urlpatterns = [
+    path('api/notificacoes/', include('notificacoes.urls')),
     path('api/', include('midia.urls')),
     path('api/', include('evidencias.urls')),
     path('health/live/', LivenessView.as_view(), name='health-live'),

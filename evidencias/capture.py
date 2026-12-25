@@ -75,6 +75,13 @@ def capture_batch(specifications, *, create_only=False):
     specs = {item["key"]: item for item in specifications}
     if not specs:
         return []
+    from notificacoes.services import public_states, changed as notify_changed, tracking
+    notification_locals = sorted({item['local_id'] for item in specs.values()
+                                  if item.get('local_id') and item['kind'] != 'osm'
+                                  and not create_only and not tracking.get()})
+    from locais.models import Local
+    list(Local.objects.filter(pk__in=notification_locals).order_by('pk').select_for_update())
+    notification_before = public_states(notification_locals) if notification_locals else {}
     lock_external_sources(
         (item.get("external_id"), item["resource"]) for item in specs.values() if item["kind"] == "osm"
     )
@@ -178,6 +185,8 @@ def capture_batch(specifications, *, create_only=False):
             "superseded",
         ],
     )
+    if notification_locals:
+        notify_changed(notification_before, notification_locals)
     return rows
 
 
@@ -194,6 +203,12 @@ def review_payload(review):
 
 
 def capture_review(review):
+    from notificacoes.services import public_transition
+    with public_transition([review.local_id]):
+        return _capture_review(review)
+
+
+def _capture_review(review):
     # Read persisted fields: save(update_fields=...) must not capture other dirty attributes.
     from modal_avaliacao.models import ModalAvaliacao
 
@@ -243,6 +258,12 @@ def capture_review(review):
 
 
 def capture_registration(local):
+    from notificacoes.services import public_transition
+    with public_transition([local.pk]):
+        return _capture_registration(local)
+
+
+def _capture_registration(local):
     user = ACTOR.get()
     specs = []
     for resource, value in (local.accessibility_information or {}).items():

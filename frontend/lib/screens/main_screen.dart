@@ -1,4 +1,5 @@
 import '../widgets/comparison_selection.dart';
+import '../widgets/notification_bell.dart';
 
 import 'dart:math' as math;
 
@@ -875,8 +876,9 @@ class _MainScreenState extends SafeState<MainScreen>
             return rating;
           }
         }
-        final name = normalizePlaceText(a.name)
-            .compareTo(normalizePlaceText(b.name));
+        final name = normalizePlaceText(
+          a.name,
+        ).compareTo(normalizePlaceText(b.name));
         return name != 0 ? name : a.id.compareTo(b.id);
       });
     }
@@ -2080,8 +2082,9 @@ class _MainScreenState extends SafeState<MainScreen>
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _openSearchBottomSheet(BuildContext context) {
@@ -2159,9 +2162,9 @@ class _MainScreenState extends SafeState<MainScreen>
                                       'Pesquisar locais',
                                       'Search places',
                                     ),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleLarge,
                                   ),
                                 ),
                               ),
@@ -3083,8 +3086,9 @@ class _MainScreenState extends SafeState<MainScreen>
                 if (account != AppHttp.sessionRevision.value) return;
                 if (action == 'route') {
                   _presentRouteRequest(
-                    PlaceRouteRequest(place.toMap())
-                        .through(RouteEntrySource.suggestions),
+                    PlaceRouteRequest(
+                      place.toMap(),
+                    ).through(RouteEntrySource.suggestions),
                   );
                 } else {
                   _placePanelAction(action);
@@ -3323,8 +3327,9 @@ class _MainScreenState extends SafeState<MainScreen>
         .toDouble();
 
     final searchText = context.l10n.mapSearchAction;
-    final searchStyle = Theme.of(context).textTheme.bodyMedium!
-        .copyWith(fontSize: 15, color: colors.muted);
+    final searchStyle = Theme.of(
+      context,
+    ).textTheme.bodyMedium!.copyWith(fontSize: 15, color: colors.muted);
     final searchMeasure =
         TextPainter(
           text: TextSpan(text: searchText, style: searchStyle),
@@ -3532,7 +3537,8 @@ class _MainScreenState extends SafeState<MainScreen>
                                     mapController: _mapController,
                                     options: MapOptions(
                                       backgroundColor: colors.pageBackground,
-                                      initialCenter: _currentLocation, // AnÃƒÂ¡polis, GO default
+                                      initialCenter:
+                                          _currentLocation, // AnÃƒÂ¡polis, GO default
                                       initialZoom: 14.5,
                                       interactionOptions:
                                           const InteractionOptions(
@@ -3852,9 +3858,29 @@ class _MainScreenState extends SafeState<MainScreen>
                                         MediaQuery.of(context).padding.top + 16,
                                     left: compactMapControls ? 80 : null,
                                     right: compactMapControls ? null : 16,
-                                    child: _buildMapResultsBadge(
-                                      context,
-                                      compact: compactMapControls,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (mapBounds.maxWidth >= 600 &&
+                                            !compactMapControls) ...[
+                                          Material(
+                                            color: colors.surface,
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
+                                            child: NotificationBell(
+                                              onRouteRequested: _requestsFrom(
+                                                AppHttp.sessionRevision.value,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                        ],
+                                        _buildMapResultsBadge(
+                                          context,
+                                          compact: compactMapControls,
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 Positioned(

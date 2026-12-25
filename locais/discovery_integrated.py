@@ -178,7 +178,9 @@ def canonical_documents(
     locals_ = list(annotate_quality(locals_qs)[: cap + 1])
     truncated = len(locals_) > cap
     locals_ = locals_[:cap]
-    context = populate_accessibility_context(locals_, {"request": request})
+    # Public map projections must not use the authenticated account's private
+    # context (or look up statistics under a different account key).
+    context = populate_accessibility_context(locals_, {} if public_projection else {"request": request})
     if marker_projection:
         own_id = request.user.pk if request.user.is_authenticated and not public_projection else None
         internal = []
