@@ -45,10 +45,13 @@ class PlanSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PlanoVisita
-        fields = ["id", "local", "nome", "data", "horario", "recursos", "essenciais", "checklist", "origem", "catalog_version", "estado", "revisao", "atualizado_em", "pendencias_essenciais"]
+        fields = [
+            "id", "local", "nome", "data", "horario", "recursos", "essenciais", "checklist", "origem",
+            "catalog_version", "estado", "revisao", "atualizado_em", "pendencias_essenciais",
+        ]
         read_only_fields = ["id", "nome", "atualizado_em", "catalog_version"]
 
-    def get_pendencias_essenciais(self, obj):
+    def get_pendencias_essenciais(self, obj) -> int:
         key = (obj.local_id, self.context["request"].user.pk)
         if key not in self.context.get("accessibility_states", {}):
             populate_accessibility_filter_context([obj.local], self.context, obj.essenciais)
@@ -56,7 +59,8 @@ class PlanSerializer(serializers.ModelSerializer):
         return sum(information.get(key, {}).get("state", "unknown") != "presence_reported" for key in obj.essenciais)
 
     def to_internal_value(self, data):
-        if not isinstance(data, dict) or set(data) - set(self.fields) or set(data) & {"id", "nome", "atualizado_em", "catalog_version", "pendencias_essenciais"}:
+        readonly = {"id", "nome", "atualizado_em", "catalog_version", "pendencias_essenciais"}
+        if not isinstance(data, dict) or set(data) - set(self.fields) or set(data) & readonly:
             raise serializers.ValidationError({"detail": "Campos não permitidos."})
         if "revisao" in data and (isinstance(data["revisao"], bool) or not isinstance(data["revisao"], int)):
             raise serializers.ValidationError({"revisao": "Informe uma revisão inteira."})
@@ -131,7 +135,10 @@ class PlanViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(instance, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         state = serializer.validated_data.get("estado", instance.estado)
-        if state == "active" and PlanoVisita.objects.filter(user=request.user, local=instance.local, estado="active").exclude(pk=instance.pk).exists():
+        active_plan_exists = PlanoVisita.objects.filter(
+            user=request.user, local=instance.local, estado="active",
+        ).exclude(pk=instance.pk).exists()
+        if state == "active" and active_plan_exists:
             raise PlanConflict()
         serializer.save(revisao=instance.revisao + 1)
         return Response(serializer.data)

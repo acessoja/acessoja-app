@@ -10,15 +10,26 @@ class PlanoVisita(models.Model):
     recursos = models.JSONField(default=list)
     essenciais = models.JSONField(default=list)
     checklist = models.JSONField(default=list)
-    origem = models.CharField(max_length=16, default="temporary", choices=[("temporary", "Temporary"), ("preferences", "Preferences"), ("search", "Search")])
+    origem = models.CharField(
+        max_length=16, default="temporary",
+        choices=[("temporary", "Temporary"), ("preferences", "Preferences"), ("search", "Search")],
+    )
     catalog_version = models.PositiveIntegerField(default=3)
-    estado = models.CharField(max_length=12, default="active", choices=[("active", "Active"), ("completed", "Completed"), ("cancelled", "Cancelled")])
+    estado = models.CharField(
+        max_length=12, default="active",
+        choices=[("active", "Active"), ("completed", "Completed"), ("cancelled", "Cancelled")],
+    )
     revisao = models.PositiveIntegerField(default=1)
     atualizado_em = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["data", "id"]
-        constraints = [models.UniqueConstraint(fields=["user", "local"], condition=models.Q(estado="active"), name="plano_ativo_owner_local_unique")]
+        constraints = [models.UniqueConstraint(
+            fields=["user", "local"], condition=models.Q(estado="active"), name="plano_ativo_owner_local_unique",
+        )]
+
+    def __str__(self):
+        return f"Plano de visita {self.pk}"
 
 
 class Favorito(models.Model):

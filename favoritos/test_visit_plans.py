@@ -26,7 +26,9 @@ def test_plan_lifecycle_is_private_and_independent():
     assert other.get(detail).status_code == 404
     assert other.patch(detail, {'revisao': 1}, format='json').status_code == 404
     assert APIClient().get(URL).status_code == 401
-    assert api.patch(detail, {'revisao': 1, 'data': '2027-01-15', 'checklist': [{'texto': 'Telefonar', 'feito': True}]}, format='json').status_code == 200
+    assert api.patch(detail, {
+        'revisao': 1, 'data': '2027-01-15', 'checklist': [{'texto': 'Telefonar', 'feito': True}],
+    }, format='json').status_code == 200
     assert api.patch(detail, {'revisao': 1, 'estado': 'completed'}, format='json').status_code == 409
     assert api.patch(detail, {'revisao': 2, 'estado': 'completed'}, format='json').status_code == 200
     assert not VisitaRecente.objects.filter(user=user).exists()
