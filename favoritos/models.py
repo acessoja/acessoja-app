@@ -2,6 +2,36 @@ from django.conf import settings
 from django.db import models
 
 
+class PlanoVisita(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="planos_visita")
+    local = models.ForeignKey("locais.Local", on_delete=models.CASCADE, related_name="planos_visita")
+    data = models.DateField(null=True, blank=True)
+    horario = models.TimeField(null=True, blank=True)
+    recursos = models.JSONField(default=list)
+    essenciais = models.JSONField(default=list)
+    checklist = models.JSONField(default=list)
+    origem = models.CharField(
+        max_length=16, default="temporary",
+        choices=[("temporary", "Temporary"), ("preferences", "Preferences"), ("search", "Search")],
+    )
+    catalog_version = models.PositiveIntegerField(default=3)
+    estado = models.CharField(
+        max_length=12, default="active",
+        choices=[("active", "Active"), ("completed", "Completed"), ("cancelled", "Cancelled")],
+    )
+    revisao = models.PositiveIntegerField(default=1)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["data", "id"]
+        constraints = [models.UniqueConstraint(
+            fields=["user", "local"], condition=models.Q(estado="active"), name="plano_ativo_owner_local_unique",
+        )]
+
+    def __str__(self):
+        return f"Plano de visita {self.pk}"
+
+
 class Favorito(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="favoritos")
     local = models.ForeignKey("locais.Local", on_delete=models.CASCADE, related_name="favoritos")

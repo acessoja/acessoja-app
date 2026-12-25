@@ -3076,6 +3076,7 @@ class _MainScreenState extends SafeState<MainScreen>
           panelBuilder: (_) => AnimatedBuilder(
             animation: _preview,
             builder: (_, child) => PersistentPlacePanel(
+              onPlanRouteRequested: _requestsFrom(account),
               controller: _preview,
               distanceLabel: _distanceLabelForLocal,
               preferredResources: _filterState.appliedPreferences,
@@ -4128,6 +4129,7 @@ class _MainScreenState extends SafeState<MainScreen>
                                   ),
                                 if (_preview.visible)
                                   PersistentPlacePanel(
+                                      onPlanRouteRequested: _requestsFrom(AppHttp.sessionRevision.value),
                                     externalNavigation:
                                         widget.externalNavigation ??
                                         const ExternalNavigation(),

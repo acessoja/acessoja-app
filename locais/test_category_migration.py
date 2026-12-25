@@ -10,7 +10,11 @@ def exercise_migration():
     executor = MigrationExecutor(connection)
     latest = executor.loader.graph.leaf_nodes()
     old = [
-        (app, "0002_activity_context" if app == "contribuicoes" else name)
+        (app, {
+            "contribuicoes": "0002_activity_context",
+            # Visit plans depend on locais.0012, outside this historical fixture.
+            "favoritos": "0003_alter_listapessoal_icone",
+        }.get(app, name))
         for app, name in latest
         if app not in {"locais", "notificacoes"}
     ] + [("locais", "0011_municipal_catalog")]
