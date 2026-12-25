@@ -1,7 +1,10 @@
 import '../models/place_distance.dart';
+
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
+
 import '../app_theme.dart';
 import '../l10n/strings.dart';
 import '../models/favorite.dart';
@@ -21,6 +24,9 @@ import 'login_screen.dart';
 import 'main_screen.dart';
 import 'review_editor_screen.dart';
 import 'personal_lists_screen.dart';
+import 'visit_plans_screen.dart';
+import 'visit_plan_screen.dart';
+import '../l10n/map_strings.dart';
 
 class SavedPlacesScreen extends StatefulWidget {
   const SavedPlacesScreen({
@@ -308,6 +314,20 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         toolbarHeight: 56 * MediaQuery.textScalerOf(context).scale(1),
         actions: [
           IconButton(
+            tooltip: context.mapText('Visitas planejadas', 'Planned visits'),
+            icon: const Icon(Icons.event_note_outlined),
+            onPressed: controller.authenticated
+                ? () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => VisitPlansScreen(
+                        onRouteRequested: widget.onRouteRequested,
+                      ),
+                    ),
+                  )
+                : null,
+          ),
+          IconButton(
             tooltip: 'Minhas listas',
             onPressed: controller.authenticated
                 ? () => Navigator.push(
@@ -441,6 +461,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                     final row = rows[i];
                     return LocalCard(
                       key: ValueKey('saved-local-${row.localId}'),
+                      onPlanPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VisitPlanScreen(place: MapPlace.internal(row.place), onRouteRequested: widget.onRouteRequested))),
                       place: row.place,
                       distanceLabel: _distance(row.place),
                       displayNameBuilder: (name) => name,
@@ -452,9 +473,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                           ? null
                           : () => dispatchRouteRequest(
                               context,
-                              PlaceRouteRequest(
-                                row.place,
-                              ).through(RouteEntrySource.saved),
+                              PlaceRouteRequest(row.place)
+                                  .through(RouteEntrySource.saved),
                               widget.onRouteRequested,
                             ),
                     );

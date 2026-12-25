@@ -4,6 +4,7 @@ import '../services/place_preview_controller.dart';
 import 'map_place_preview.dart';
 import 'accessibility_host.dart';
 import '../services/route_service.dart';
+import '../navigation.dart';
 
 /// No route/barrier: hit testing belongs only to the visible sheet/siderail.
 class PersistentPlacePanel extends StatefulWidget {
@@ -19,8 +20,10 @@ class PersistentPlacePanel extends StatefulWidget {
     this.outsideResults = false,
     this.onSearch,
     this.externalNavigation = const ExternalNavigation(),
+    this.onPlanRouteRequested,
   });
   final PlacePreviewController controller;
+  final RouteRequestHandler? onPlanRouteRequested;
   final ExternalNavigation externalNavigation;
   final String Function(Map<String, dynamic>) distanceLabel;
   final ValueChanged<String> onAction;
@@ -81,6 +84,7 @@ class _PersistentPlacePanelState extends State<PersistentPlacePanel> {
         return false;
       },
       child: MapPlacePreview(
+        onPlanRouteRequested: widget.onPlanRouteRequested,
         externalNavigation: widget.externalNavigation,
         key: _contentKey,
         place: p.toMap(),

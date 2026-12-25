@@ -13,7 +13,7 @@ from rest_framework.exceptions import ValidationError
 
 from avaliacao.models import AvaliacaoLocal, Local as LegacyLocal
 from contribuicoes.models import ContributionPointEvent, PointActivity, UserAchievement
-from favoritos.models import Favorito
+from favoritos.models import Favorito, PlanoVisita
 from locais.models import ManualPlaceRegistration, RouteHistorySession, VisitaRecente
 from modal_avaliacao.models import ModalAvaliacao
 from .account_services import reauthenticate, revoke_credentials
@@ -51,6 +51,10 @@ def export_queries(user):
     from notificacoes.models import Notification, NotificationPreferences, MutedPlace
 
     return {
+        "visit_plans": PlanoVisita.objects.filter(user=user).values(
+            "id", "local_id", "data", "horario", "recursos", "essenciais", "checklist",
+            "origem", "catalog_version", "estado", "revisao", "atualizado_em"
+        ),
         'notifications': Notification.objects.filter(user=user).values(
             'id', 'event__kind', 'event__resource', 'event__state', 'event__local_id', 'created_at', 'read_at'
         ),

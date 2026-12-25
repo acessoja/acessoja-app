@@ -1,4 +1,5 @@
 import '../widgets/comparison_selection.dart';
+import 'visit_plan_screen.dart';
 import 'map_point_picker.dart';
 
 import 'package:latlong2/latlong.dart';
@@ -767,6 +768,23 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: context.mapText('Planejar visita', 'Plan a visit'),
+            icon: const Icon(Icons.event_note_outlined),
+            onPressed: _unavailable
+                ? null
+                : () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => VisitPlanScreen(
+                        place: widget.place['source'] == 'openstreetmap'
+                            ? MapPlace.external(widget.place)
+                            : MapPlace.internal(widget.place),
+                        onRouteRequested: _requestRoute,
+                      ),
+                    ),
+                  ),
+          ),
           Semantics(
             button: true,
             label: context.l10n.share,

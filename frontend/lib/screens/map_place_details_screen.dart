@@ -94,6 +94,7 @@ class _DetailsState extends State<MapPlaceDetailsScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 680),
                 child: MapPlacePreview(
+                  onPlanRouteRequested: widget.onRouteRequested,
                   place: model.toMap(),
                   distanceLabel: PositionScope.maybeOf(context) == null
                       ? widget.distanceLabel

@@ -3,6 +3,7 @@ import '../reading_presentation.dart';
 import 'favorite_button.dart';
 import 'place_feature_summary.dart';
 import '../l10n/strings.dart';
+import '../l10n/map_strings.dart';
 
 import 'package:flutter/material.dart';
 
@@ -18,6 +19,7 @@ class LocalCard extends StatelessWidget {
   final String Function(String nome) displayNameBuilder;
   final VoidCallback? onRoutePressed;
   final VoidCallback? onDetailsPressed;
+  final VoidCallback? onPlanPressed;
   final VoidCallback? onReviewPressed, onRemoving;
   final bool refreshFavoriteOnMount;
   final Set<String> comparisonCriteria;
@@ -29,6 +31,7 @@ class LocalCard extends StatelessWidget {
     required this.displayNameBuilder,
     this.onRoutePressed,
     this.onDetailsPressed,
+    this.onPlanPressed,
     this.onReviewPressed,
     this.onRemoving,
     this.refreshFavoriteOnMount = true,
@@ -262,6 +265,7 @@ class LocalCard extends StatelessWidget {
                       : context.l10n.favoriteReview,
                 ),
               ),
+            if (onPlanPressed != null) TextButton.icon(onPressed: onPlanPressed, icon: const Icon(Icons.event_note_outlined), label: Text(context.mapText('Planejar visita', 'Plan a visit'))),
             const SizedBox(height: 14),
             LayoutBuilder(
               builder: (context, bounds) {

@@ -1,5 +1,7 @@
 import 'accessibility_category_carousel.dart';
 import 'comparison_selection.dart';
+import '../screens/visit_plan_screen.dart';
+import '../navigation.dart';
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -49,8 +51,10 @@ class MapPlacePreview extends StatefulWidget {
     this.onSearchPressed,
     this.onPickPointPressed,
     this.externalNavigation = const ExternalNavigation(),
+    this.onPlanRouteRequested,
   });
   final Map<String, dynamic> place;
+  final RouteRequestHandler? onPlanRouteRequested;
   final ExternalNavigation externalNavigation;
   final String distanceLabel;
   final VoidCallback onDetailsPressed;
@@ -324,6 +328,19 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleLarge
                             ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.mapText('Planejar visita', 'Plan a visit'),
+                  icon: const Icon(Icons.event_note_outlined),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => VisitPlanScreen(
+                        place: p,
+                        onRouteRequested: widget.onPlanRouteRequested,
                       ),
                     ),
                   ),
