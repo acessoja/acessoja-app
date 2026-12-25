@@ -295,19 +295,6 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextButton.icon(
-              icon: const Icon(Icons.event_note_outlined),
-              label: Text(context.mapText('Planejar visita', 'Plan a visit')),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => VisitPlanScreen(
-                    place: p,
-                    onRouteRequested: widget.onPlanRouteRequested,
-                  ),
-                ),
-              ),
-            ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -315,9 +302,8 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: categoryVisual(
-                      p.category,
-                    ).color.withValues(alpha: .12),
+                    color: categoryVisual(p.category).color
+                        .withValues(alpha: .12),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: ExcludeSemantics(
@@ -340,9 +326,21 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                         context.placeName(p),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.mapText('Planejar visita', 'Plan a visit'),
+                  icon: const Icon(Icons.event_note_outlined),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => VisitPlanScreen(
+                        place: p,
+                        onRouteRequested: widget.onPlanRouteRequested,
                       ),
                     ),
                   ),
@@ -375,9 +373,8 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   context.placeSubtype(p),
                 ].where((value) => value.trim().isNotEmpty).toSet().join(' · '),
                 key: const ValueKey('preview-subcategory'),
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(color: colors.muted),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: colors.muted),
               ),
             ),
             if (p.address.trim().isNotEmpty)
@@ -402,9 +399,8 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   'Endereço não informado',
                   'Address not provided',
                 ),
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: colors.muted),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: colors.muted),
               ),
             if (widget.outsideResults)
               Semantics(
