@@ -28,12 +28,19 @@ URL = '/api/notificacoes/'
 @pytest.fixture
 def setup():
     a, b, local = user(), user('bruno'), place()
-    Favorito.objects.create(user=a, local=local)
-    NotificationPreferences.objects.create(user=a, followed_places=True)
+    favorite = Favorito.objects.create(user=a, local=local)
+    # These tests start with an established subscription, not a link created
+    # in the same coarse Windows clock tick as a notification event.
+    Favorito.objects.filter(pk=favorite.pk).update(criado_em=timezone.now() - timedelta(seconds=2))
+    NotificationPreferences.objects.create(
+        user=a, followed_places=True, updated_at=timezone.now() - timedelta(seconds=1)
+    )
     return a, b, local, client(a), client(b)
 
 
 def event(local=None, **kwargs):
+    # A committed source event precedes later preference/link mutations.
+    kwargs.setdefault('created_at', timezone.now() - timedelta(milliseconds=100))
     return NotificationEvent.objects.create(key=str(uuid.uuid4()), kind='place', local=local, **kwargs)
 
 
@@ -224,7 +231,10 @@ def test_unmute_and_resave_never_replay_backlog(setup):
     api.put(URL + f'locais/{local.pk}/', {'muted': False}, format='json')
     drain()
     assert not Notification.objects.exists()
-    event(local)
+    pending = event(local)
+    MutedPlace.objects.filter(user=a, local=local).update(
+        updated_at=pending.created_at - timedelta(milliseconds=1)
+    )
     Favorito.objects.filter(user=a).delete()
     Favorito.objects.create(user=a, local=local)
     drain()
@@ -232,6 +242,14 @@ def test_unmute_and_resave_never_replay_backlog(setup):
         'links': list(Favorito.objects.values_list('criado_em', flat=True)),
         'events': list(NotificationEvent.objects.values_list('created_at', flat=True)),
     }
+
+
+def test_equal_link_event_timestamps_do_not_create_retrospective_notice(setup):
+    a, _, local, _, _ = setup
+    pending = event(local)
+    Favorito.objects.filter(user=a, local=local).update(criado_em=pending.created_at)
+    drain()
+    assert not Notification.objects.exists()
 
 
 @pytest.mark.django_db(transaction=True)
