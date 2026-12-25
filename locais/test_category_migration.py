@@ -12,10 +12,10 @@ def exercise_migration():
     old = [
         (app, "0002_activity_context" if app == "contribuicoes" else name)
         for app, name in latest
-        if app != "locais"
+        if app not in {"locais", "notificacoes"}
     ] + [("locais", "0011_municipal_catalog")]
     try:
-        executor.migrate(old)
+        executor.migrate(old + [("notificacoes", None)])
         apps = executor.loader.project_state(old).apps
         Local = apps.get_model("locais", "Local")
         User = apps.get_model("usuarios", "Usuario")

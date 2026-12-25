@@ -200,7 +200,7 @@ jobs:
         run: |
           pip install -r backend/requirements-catalog.txt -r backend/requirements-geographic.txt pytest pytest-django
           sudo apt-get update && sudo apt-get install -y postgresql-client-16
-          pytest -q -ra --junitxml=reports/junit/postgresql.xml contribuicoes favoritos locais usuarios acessoja evidencias midia modal_avaliacao -k 'postgresql_concurrent or postgresql_restore or catalog or discovery_integrated or category_migration'
+          pytest -q -ra --junitxml=reports/junit/postgresql.xml contribuicoes favoritos locais usuarios acessoja evidencias midia modal_avaliacao notificacoes -k 'postgresql_concurrent or postgresql_restore or catalog or discovery_integrated or category_migration'
 
       - name: Publicar JUnit do PostgreSQL
         if: always()

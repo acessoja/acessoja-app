@@ -6,7 +6,8 @@ import '../services/evidence_service.dart';
 import 'evidence_actions.dart';
 
 class OwnReportsScreen extends StatefulWidget {
-  const OwnReportsScreen({super.key, this.service = const EvidenceService()});
+  const OwnReportsScreen({super.key, this.service = const EvidenceService(), this.showRequests = false});
+  final bool showRequests;
   final EvidenceService service;
   @override
   State<OwnReportsScreen> createState() => _OwnReportsScreenState();
@@ -23,6 +24,7 @@ class _OwnReportsScreenState extends State<OwnReportsScreen> {
   @override
   void initState() {
     super.initState();
+    _requests = widget.showRequests;
     AppHttp.sessionRevision.addListener(_accountChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {

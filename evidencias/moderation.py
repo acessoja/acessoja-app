@@ -7,6 +7,7 @@ import uuid
 
 from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -114,6 +115,21 @@ def decide(
     actor = Usuario.objects.get(pk=actor_id)
     if not allowed(actor):
         raise PermissionDenied("Permissão de moderação removida.")
+    from locais.models import Local
+    notification_locals = []
+    if report.evidence_id:
+        root = report.evidence
+        if root.local_id:
+            notification_locals = [root.local_id]
+        elif root.external_id:
+            from locais.catalog_models import CatalogPOI
+            linked = CatalogPOI.objects.filter(external_id=root.external_id).values('local_id')
+            notification_locals = list(Local.objects.filter(
+                Q(osm_id=root.external_id) | Q(pk__in=linked)
+            ).values_list('pk', flat=True))
+    elif report.review_revision and report.review_revision.review_id:
+        notification_locals = [report.review_revision.review.local_id]
+    list(Local.objects.filter(pk__in=notification_locals).order_by('pk').select_for_update())
     if report.review_revision and report.review_revision.review_id:
         from modal_avaliacao.models import ModalAvaliacao
 
@@ -177,6 +193,8 @@ def decide(
         )
     if action == "start" and report.state != "pending":
         raise RevisionConflict("A análise já foi iniciada.")
+    from notificacoes.services import public_states, changed
+    notification_before = public_states(notification_locals) if notification_locals else {}
     effect = False
     if action == "invalidate":
         if report.target_kind == "review":
@@ -187,7 +205,12 @@ def decide(
                 raise RevisionConflict()
             if review.is_valid:
                 review.is_valid = False
-                review.save(update_fields=["is_valid"])  # Existing sync_evaluation/signals, same transaction.
+                from notificacoes.services import tracking
+                token = tracking.set(True)
+                try:
+                    review.save(update_fields=["is_valid"])  # Same transaction and ledger effects.
+                finally:
+                    tracking.reset(token)
                 effect = True
         elif report.target_kind == "photo":
             from midia.moderation import apply_decision_locked
@@ -235,6 +258,8 @@ def decide(
         case.save(update_fields=["state", "outcome", "version", "updated_at"])
         if case.pk == report.pk:
             primary = decision
+    if notification_locals:
+        changed(notification_before, notification_locals)
     transaction.on_commit(publication_changed)
     if primary and primary.action == "invalidate" and primary.effect_applied:
         from contribuicoes.services import process_report_reward_for_decision

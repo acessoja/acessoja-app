@@ -153,8 +153,12 @@ def remove_observation(request, identifier, values):
         raise NotFound()
     if root.current_revision_id != values["expected_revision"]:
         raise RevisionConflict()
+    from notificacoes.services import public_states, changed
+    Local.objects.select_for_update().filter(pk=root.local_id).first()
+    before = public_states([root.local_id])
     root.withdrawn = True
     root.save(update_fields=["withdrawn"])
+    changed(before, [root.local_id])
     return EvidenceOperation.objects.create(
         owner=user,
         operation_id=values["operation_id"],
