@@ -39,6 +39,7 @@ SECRET_KEY = env("SECRET_KEY")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env("DEBUG")
+NOTIFICATION_RETENTION_DAYS = env.int("NOTIFICATION_RETENTION_DAYS", default=90)
 
 # Sem '*' como padrão: em produção, ALLOWED_HOSTS deve ser definido
 # explicitamente via variável de ambiente.
@@ -63,6 +64,7 @@ INSTALLED_APPS = [
     "contribuicoes.apps.ContribuicoesConfig",
     "locais",
     "favoritos",
+    "notificacoes.apps.NotificacoesConfig",
     "djoser",
     "corsheaders",
     "modal_avaliacao",

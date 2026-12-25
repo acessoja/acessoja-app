@@ -417,7 +417,8 @@ def test_reconcile_command_includes_reporters_without_reviews(author, place):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_postgresql_concurrent_report_rewards_award_once(author, place):
+@pytest.mark.parametrize("entrypoint", ["moderation", "reward_service"])
+def test_postgresql_concurrent_report_rewards_award_once(author, place, entrypoint):
     if connection.vendor != "postgresql":
         pytest.skip("Concurrent report reward uniqueness requires PostgreSQL.")
 
@@ -468,6 +469,17 @@ def test_postgresql_concurrent_report_rewards_award_once(author, place):
             description="Conteúdo incorreto",
         )
         cases.append((moderators[index].pk, report.pk, report.target_revision))
+        if entrypoint == "reward_service":
+            # Reconciliation can process already-committed decisions without
+            # holding the moderation source lock. Exercise its insert race too.
+            ModalAvaliacao.objects.filter(pk=review.pk).update(is_valid=False)
+            ContentReport.objects.filter(pk=report.pk).update(state="closed", outcome="invalidate")
+            ModerationDecision.objects.bulk_create([ModerationDecision(
+                report=report, moderator=moderators[index], operation_id=uuid4(),
+                request_fingerprint="synthetic-concurrent-reward", action="invalidate",
+                reason="Synthetic upheld report", target_revision=report.target_revision,
+                previous_state="pending", next_state="closed", effect_applied=True,
+            )])
 
     barrier = Barrier(2)
     create_event = ContributionPointEvent.objects.create
@@ -481,6 +493,12 @@ def test_postgresql_concurrent_report_rewards_award_once(author, place):
         close_old_connections()
         try:
             moderator_id, protocol, target_revision = case
+            if entrypoint == "reward_service":
+                decision = ModerationDecision.objects.get(report_id=protocol)
+                return process_report_reward_for_decision(decision) is not None
+            # Both moderation requests start together, before either acquires
+            # the shared place lock. A barrier inside that lock cannot complete.
+            barrier.wait(timeout=10)
             result = decide(
                 actor_id=moderator_id,
                 protocol=protocol,
@@ -495,17 +513,22 @@ def test_postgresql_concurrent_report_rewards_award_once(author, place):
         finally:
             close_old_connections()
 
-    with patch(
-        "contribuicoes.services.ContributionPointEvent.objects.create",
-        side_effect=synchronized_create,
-    ):
+    if entrypoint == "reward_service":
+        with patch(
+            "contribuicoes.services.ContributionPointEvent.objects.create",
+            side_effect=synchronized_create,
+        ):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                effects = list(pool.map(process, cases))
+        assert sorted(effects) == [False, True]
+    else:
         with ThreadPoolExecutor(max_workers=2) as pool:
             effects = list(pool.map(process, cases))
-
-    assert effects == [True, True]
+        assert effects == [True, True]
     assert ModerationDecision.objects.filter(action="invalidate", effect_applied=True).count() == 2
     assert ContributionPointEvent.objects.filter(user=reporter, action="report_upheld").count() == 1
     assert ReportRewardAttribution.objects.filter(beneficiary=reporter, status="granted").count() == 1
+    assert PointActivity.objects.filter(event__user=reporter, event__action="report_upheld").count() == 1
     assert impact(reporter)["points"] == 5
 
 

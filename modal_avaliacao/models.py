@@ -78,7 +78,9 @@ class ModalAvaliacao(models.Model):
                 self.comment_verified = False
                 if update_fields is not None:
                     kwargs["update_fields"] = set(kwargs["update_fields"]) | {"comment_verified"}
-            return super().save(*args, **kwargs)
+            from notificacoes.services import public_transition
+            with public_transition([self.local_id]):
+                return super().save(*args, **kwargs)
 
     class Meta:
         constraints = [

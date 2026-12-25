@@ -48,8 +48,16 @@ PROFILE_FIELDS = [
 def export_queries(user):
     from evidencias.privacy import own_export_queries
     from midia.privacy import own_export_queries as media_export_queries
+    from notificacoes.models import Notification, NotificationPreferences, MutedPlace
 
     return {
+        'notifications': Notification.objects.filter(user=user).values(
+            'id', 'event__kind', 'event__resource', 'event__state', 'event__local_id', 'created_at', 'read_at'
+        ),
+        'notification_preferences': NotificationPreferences.objects.filter(user=user).values(
+            'followed_places', 'contributions', 'resources', 'updated_at'
+        ),
+        'notification_place_settings': MutedPlace.objects.filter(user=user).values('local_id', 'muted', 'updated_at'),
         **media_export_queries(user),
         **own_export_queries(user),
         "admin_activity": LogEntry.objects.filter(user=user).values(

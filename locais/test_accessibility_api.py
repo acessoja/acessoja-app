@@ -275,12 +275,14 @@ def test_new_migrations_preserve_raw_flags_review_authors_dates_and_empty_prefer
     before = [
         (app, before_names.get(app, name))
         for app, name in after
-        if app not in {"favoritos", "evidencias", "midia"}
+        if app not in {"favoritos", "evidencias", "midia", "notificacoes"}
     ]
     try:
         # Cards 5A migrations require current evidence/local schemas; unapply them
         # before exercising these historical targets.
-        executor.migrate(before + [("favoritos", None), ("evidencias", None), ("midia", None)])
+        executor.migrate(before + [
+            ("favoritos", None), ("evidencias", None), ("midia", None), ("notificacoes", None)
+        ])
         apps = executor.loader.project_state(before).apps
         User = apps.get_model("usuarios", "Usuario")
         Place = apps.get_model("locais", "Local")
