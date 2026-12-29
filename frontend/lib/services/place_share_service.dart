@@ -2,8 +2,16 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/map_place.dart';
+import '../models/public_place_link.dart';
 
-enum PlaceShareStatus { shared, dismissed, unavailable, error, copied, copyFailed }
+enum PlaceShareStatus {
+  shared,
+  dismissed,
+  unavailable,
+  error,
+  copied,
+  copyFailed,
+}
 
 class PlaceShareOutcome {
   const PlaceShareOutcome(this.status, this.content, {this.error});
@@ -22,9 +30,17 @@ class PlaceShareContent {
 
 /// Builds a deliberately small public payload. Never serialize MapPlace.data.
 class PlaceSharePayloadBuilder {
-  const PlaceSharePayloadBuilder();
+  const PlaceSharePayloadBuilder({
+    this.publicOrigin = const String.fromEnvironment('PUBLIC_PLACE_ORIGIN'),
+  });
+
+  final String publicOrigin;
 
   PlaceShareContent build(MapPlace place) {
+    final publicUri = PublicPlaceLink.build(place, publicOrigin);
+    if (publicUri != null) {
+      return PlaceShareContent(text: publicUri.toString(), mapUri: publicUri);
+    }
     final name = _publicLine(place.name);
     final address = _publicLine(place.address);
     final mapUri = _mapUri(place.latitude, place.longitude);
@@ -42,7 +58,10 @@ class PlaceSharePayloadBuilder {
   static Uri? _mapUri(double? latitude, double? longitude) {
     if (latitude == null || longitude == null) return null;
     if (!latitude.isFinite || !longitude.isFinite) return null;
-    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    if (latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180) {
       return null;
     }
     return Uri.https('www.google.com', '/maps/search/', {
@@ -116,7 +135,11 @@ class PlaceShareService {
       await clipboard.write(content.text);
       return PlaceShareOutcome(PlaceShareStatus.copied, content);
     } catch (error) {
-      return PlaceShareOutcome(PlaceShareStatus.copyFailed, content, error: error);
+      return PlaceShareOutcome(
+        PlaceShareStatus.copyFailed,
+        content,
+        error: error,
+      );
     }
   }
 }

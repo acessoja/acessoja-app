@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/session_gate.dart';
+import 'screens/public_place_screen.dart';
+import 'services/public_link_observer.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -60,11 +62,13 @@ class _MyAppState extends State<MyApp> {
   final _favorites = FavoritesController();
   final _position = CurrentPosition();
   final _navigator = GlobalKey<NavigatorState>();
+  final _publicLinks = PublicLinkObserver();
   final _accessibilityRoutes = AccessibilityRouteObserver();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(_publicLinks);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Card127PerformanceProbe.mark('flutter_first_frame', once: true);
     });
@@ -76,6 +80,7 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(_publicLinks);
     _comparison.dispose();
     _position.dispose();
     _favorites.dispose();
@@ -103,7 +108,7 @@ class _MyAppState extends State<MyApp> {
                     debugShowCheckedModeBanner: false,
                     title: 'Acesso Já',
                     navigatorKey: _navigator,
-                    navigatorObservers: [_accessibilityRoutes],
+                    navigatorObservers: [_accessibilityRoutes, _publicLinks],
                     theme: readingTheme(
                       AppThemes.light(),
                       widget.preferences.reading,
@@ -174,12 +179,24 @@ class _MyAppState extends State<MyApp> {
                     },
                     initialRoute:
                         widget.initialRoute ??
-                        (Uri.base.fragment.startsWith('/recuperar-senha')
+                        (Uri.base.fragment.startsWith('/p/')
+                            ? Uri.base.fragment
+                            : Uri.base.path.startsWith('/p/')
+                            ? Uri.base.path
+                            : Uri.base.fragment.startsWith('/recuperar-senha')
                             ? Uri.base.fragment
                             : Uri.base.path.startsWith('/recuperar-senha')
                             ? Uri.base.path
                             : null),
                     onGenerateInitialRoutes: (name) {
+                      if (name.startsWith('/p/')) {
+                        return [
+                          MaterialPageRoute<void>(
+                            settings: RouteSettings(name: name),
+                            builder: (_) => PublicPlaceScreen(route: name),
+                          ),
+                        ];
+                      }
                       if (name.startsWith('/recuperar-senha')) {
                         final link = PasswordResetLink.fromRoute(name);
                         return [
@@ -221,6 +238,13 @@ class _MyAppState extends State<MyApp> {
                       '/places': (context) => const LoginScreen(),
                     },
                     onGenerateRoute: (settings) {
+                      if (settings.name?.startsWith('/p/') ?? false) {
+                        return MaterialPageRoute<void>(
+                          settings: settings,
+                          builder: (_) =>
+                              PublicPlaceScreen(route: settings.name!),
+                        );
+                      }
                       if (settings.name?.startsWith('/recuperar-senha') ??
                           false) {
                         final link = PasswordResetLink.fromRoute(
