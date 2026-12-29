@@ -80,6 +80,7 @@ import 'rights_screen.dart';
 
 class MainScreen extends StatefulWidget {
   final String userName;
+  final MapPlace? publicPlace;
 
   /// Injection points for deterministic tests without GPS or tile requests.
   final bool trackLocation;
@@ -97,6 +98,7 @@ class MainScreen extends StatefulWidget {
   const MainScreen({
     super.key,
     required this.userName,
+    this.publicPlace,
     this.trackLocation = true,
     this.locationService,
     this.routeService,
@@ -957,6 +959,11 @@ class _MainScreenState extends SafeState<MainScreen>
   @override
   void initState() {
     super.initState();
+    if (widget.publicPlace != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _presentSuggestedPlace(widget.publicPlace!.toMap());
+      });
+    }
     Card127PerformanceProbe.mark('main_screen_enter', once: true);
     WidgetsBinding.instance.addObserver(this);
     _externalDiscovery.addListener(_externalChanged);

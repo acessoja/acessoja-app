@@ -89,6 +89,23 @@ class ExternalPlacesResult {
 class PlacesService {
   const PlacesService();
 
+  Future<MapPlace> resolvePublicPlace(String identity) async {
+    final response = await AppHttp.get(
+      Uri.parse(
+        '${Config.baseUrl}/api/locais/publicos/${Uri.encodeComponent(identity)}/',
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw PlacesException.fromResponse(response);
+    }
+    final value = Map<String, dynamic>.from(
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map,
+    );
+    return value['source'] == 'openstreetmap'
+        ? MapPlace.external(value)
+        : MapPlace.internal(value);
+  }
+
   Future<DiscoveryPage> fetchDiscoveryPage({
     required DiscoveryQuery query,
     String? next,
@@ -483,9 +500,8 @@ class PlacesService {
 
   Future<List<Map<String, dynamic>>> geocode(String query) async {
     final response = await AppHttp.get(
-      Uri.parse(
-        '${Config.baseUrl}/api/locais/geocodificar/',
-      ).replace(queryParameters: {'q': query.trim()}),
+      Uri.parse('${Config.baseUrl}/api/locais/geocodificar/')
+          .replace(queryParameters: {'q': query.trim()}),
     );
     if (response.statusCode != 200) {
       throw PlacesException.fromResponse(response);
@@ -585,9 +601,8 @@ class PlacesService {
       if (sources.isNotEmpty) 'origens': sources.join(','),
       if (includeUnknown) 'incluir_desconhecidos': 'true',
     };
-    var uri = Uri.parse(
-      '${Config.baseUrl}/api/locais/',
-    ).replace(queryParameters: queryParams);
+    var uri = Uri.parse('${Config.baseUrl}/api/locais/')
+        .replace(queryParameters: queryParams);
     final endpoint = uri;
     final visited = <String>{};
     final result = <int, Map<String, dynamic>>{};
