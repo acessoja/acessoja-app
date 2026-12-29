@@ -70,7 +70,7 @@ Future<void> showPlaceShareSheet(
               if (context.mounted) _showFeedback(context, _message(context, result.status));
             },
             icon: const Icon(Icons.copy_outlined),
-            label: Text(context.mapText('Copiar informações', 'Copy information')),
+            label: Text(context.mapText('Copiar link ou informações', 'Copy link or information')),
           ),
         ],
       ),
@@ -88,8 +88,8 @@ String _message(BuildContext context, PlaceShareStatus status) => switch (status
       'Sharing cancelled.',
     ),
   PlaceShareStatus.copied => context.mapText(
-      'Informações copiadas.',
-      'Information copied.',
+      'Link ou informações copiados.',
+      'Link or information copied.',
     ),
   PlaceShareStatus.copyFailed => context.mapText(
       'Não foi possível copiar as informações.',

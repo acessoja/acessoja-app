@@ -12,12 +12,14 @@ from .external_views import (
 from .discovery_integrated import IntegratedDiscoveryAPIView, CategoryCatalogAPIView, PublicMapIndexAPIView
 from .manual_registration import ManualRegistrationAPIView
 from .catalog_views import CatalogListAPIView, CatalogDetailAPIView, CatalogConfirmAPIView
+from .public_links import PublicPlaceAPIView
 
 router = DefaultRouter()
 router.register(r'locais', LocalViewSet, basename='local')
 router.register(r'visitas', VisitaRecenteViewSet, basename='visita-recente')
 
 urlpatterns = [
+    path('locais/publicos/<str:identity>/', PublicPlaceAPIView.as_view(), name='public-place'),
     path('route-history/', RouteHistoryListCreateAPIView.as_view(), name='route-history'),
     path('route-history/clear/', RouteHistoryClearAPIView.as_view(), name='route-history-clear'),
     path('route-history/origins/', RouteHistoryOriginsAPIView.as_view(), name='route-history-origins'),
