@@ -1,3 +1,7 @@
+import 'widgets/offline_notice.dart';
+import 'services/offline_contributions.dart';
+import 'services/network_hint.dart';
+import 'services/offline_status.dart';
 import 'services/comparison_controller.dart';
 import 'widgets/comparison_selection.dart';
 
@@ -37,6 +41,11 @@ Future<void> main() async {
     'app_preferences_restore_end',
     preferencesStarted,
   );
+  OfflineContributions.instance.start();
+  watchOnline(() {
+    OfflineStatus.instance.requestRetry();
+    OfflineContributions.instance.sync();
+  });
   runApp(
     MyApp(preferences: preferences, sessionBootstrap: AppHttp.restoreSession()),
   );
@@ -165,6 +174,7 @@ class _MyAppState extends State<MyApp> {
                               controller: _comparison,
                               child: Column(
                                 children: [
+                                  const OfflineNotice(),
                                   Expanded(child: navigator!),
                                   ComparisonBar(
                                     controller: _comparison,

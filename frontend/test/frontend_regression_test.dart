@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_application_1/services/places_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -198,8 +199,9 @@ Widget harness(
       supportedLocales: AppLocalizations.supportedLocales,
       theme: dark ? AppThemes.dark() : AppThemes.light(),
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(textScaler: TextScaler.linear(scale)),
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(scale)),
         child: child!,
       ),
       home: screen,
@@ -283,35 +285,38 @@ void main() {
     expect(routePlace(place), same(place));
   });
 
-  test('evaluation preserves the existing endpoint and Portuguese wire values', () async {
-    AppHttp.clearSession(); // This case verifies the preserved legacy payload.
-    late http.Request sent;
-    AppHttp.client = MockClient((request) async {
-      sent = request;
-      return http.Response('{}', 201);
-    });
-    await HttpApiService().submitEvaluation(
-      localId: 1,
-      userName: 'teste',
-      pergunta1: 'Sim',
-      pergunta2: 'Não',
-      pergunta3: 'Não sei',
-      pergunta4: 'Sim',
-      estrelas: 4,
-      comentario: 'Bom',
-    );
-    expect(sent.url.path, '/api/avaliacoes/modal-avaliacoes/');
-    expect(jsonDecode(sent.body), {
-      'local': 1,
-      'nome_usuario': 'teste',
-      'pergunta_1': 'Sim',
-      'pergunta_2': 'Não',
-      'pergunta_3': 'Não sei',
-      'pergunta_4': 'Sim',
-      'estrelas': 4,
-      'comentario': 'Bom',
-    });
-  });
+  test(
+    'evaluation preserves the existing endpoint and Portuguese wire values',
+    () async {
+      AppHttp.clearSession(); // This case verifies the preserved legacy payload.
+      late http.Request sent;
+      AppHttp.client = MockClient((request) async {
+        sent = request;
+        return http.Response('{}', 201);
+      });
+      await HttpApiService().submitEvaluation(
+        localId: 1,
+        userName: 'teste',
+        pergunta1: 'Sim',
+        pergunta2: 'Não',
+        pergunta3: 'Não sei',
+        pergunta4: 'Sim',
+        estrelas: 4,
+        comentario: 'Bom',
+      );
+      expect(sent.url.path, '/api/avaliacoes/modal-avaliacoes/');
+      expect(jsonDecode(sent.body), {
+        'local': 1,
+        'nome_usuario': 'teste',
+        'pergunta_1': 'Sim',
+        'pergunta_2': 'Não',
+        'pergunta_3': 'Não sei',
+        'pergunta_4': 'Sim',
+        'estrelas': 4,
+        'comentario': 'Bom',
+      });
+    },
+  );
 
   testWidgets('English survey returns stable codes after review', (
     tester,
@@ -356,6 +361,8 @@ void main() {
   });
 
   testWidgets('HTTP errors end loading and retry recovers', (tester) async {
+    var recoveryTime = DateTime.now();
+    PlacesService.resetOfflineRecovery(clock: () => recoveryTime);
     AppHttp.client = MockClient((_) async => http.Response('{}', 500));
     await tester.pumpWidget(
       harness(
@@ -368,6 +375,7 @@ void main() {
     AppHttp.client = MockClient(
       (request) async => asDiscoveryResponse(request, fixtureResponse(request)),
     );
+    recoveryTime = recoveryTime.add(const Duration(seconds: 16));
     await tapVisible(tester, find.text('Tentar novamente'));
     expect(find.text('Biblioteca Municipal'), findsOneWidget);
   });

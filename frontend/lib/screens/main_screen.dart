@@ -53,6 +53,7 @@ import '../services/card127_performance_probe.dart';
 import '../services/places_service.dart';
 import '../services/map_discovery_cache.dart';
 import '../services/map_index_repository.dart';
+import '../services/offline_status.dart';
 import '../models/map_place.dart';
 import '../services/location_service.dart';
 import '../widgets/external_place_registration.dart';
@@ -528,7 +529,7 @@ class _MainScreenState extends SafeState<MainScreen>
   }
 
   Future<void> _openContributions() async {
-    if (!AppHttp.authenticated) {
+    if (!AppHttp.canReadDevicePrivateData) {
       await _showGuestAccess(saved: false);
       return;
     }
@@ -959,6 +960,7 @@ class _MainScreenState extends SafeState<MainScreen>
   @override
   void initState() {
     super.initState();
+    OfflineStatus.instance.retries.addListener(_retryOffline);
     if (widget.publicPlace != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _presentSuggestedPlace(widget.publicPlace!.toMap());
@@ -1027,6 +1029,7 @@ class _MainScreenState extends SafeState<MainScreen>
 
   @override
   void dispose() {
+    OfflineStatus.instance.retries.removeListener(_retryOffline);
     _mapRouteAnimation?.removeStatusListener(_onMapRouteAnimationStatus);
     _accessibilityControls?.dispose();
     _externalDiscovery.removeListener(_externalChanged);
@@ -1344,17 +1347,23 @@ class _MainScreenState extends SafeState<MainScreen>
     }
     if (!mounted || generation != _mapIndexGeneration) return;
     if (cached != null) _applyPublicMapIndex(cached);
+    setState(() => _isLoadingLocals = true);
     try {
       final refreshed = await _mapIndexRepository.refresh(cached: cached);
       if (!mounted || generation != _mapIndexGeneration) return;
       _applyPublicMapIndex(refreshed);
+      OfflineStatus.instance.success();
       if (!_mapIndexReady) _loadLegacyVisibleArea();
     } on Object catch (error) {
       if (!mounted || generation != _mapIndexGeneration) return;
+      OfflineStatus.instance.failure(error, hasSaved: cached != null);
       if (cached == null) {
         _loadLegacyVisibleArea();
       } else {
-        setState(() => _localsLoadFailed = true);
+        setState(() {
+          _localsLoadFailed = true;
+          _isLoadingLocals = false;
+        });
       }
       Card127PerformanceProbe.mark(
         'map_index_refresh_failed',
@@ -1411,6 +1420,16 @@ class _MainScreenState extends SafeState<MainScreen>
   }
 
   Future<void> _refreshPublicMapIndex() => _loadPublicMapIndex();
+
+  void _retryOffline() {
+    if (!mounted || _isLoadingLocals) return;
+    unawaited(_loadPublicMapIndex());
+    if (_mapReady && _externalDiscovery.canRetry) {
+      unawaited(
+        _fetchExternalPlaces(_mapController.camera.center, force: true),
+      );
+    }
+  }
 
   Future<void> _fetchEstablishments({bool more = false}) async {
     _internalDebounce?.cancel();
@@ -3236,7 +3255,7 @@ class _MainScreenState extends SafeState<MainScreen>
   }
 
   Future<void> _navigateToSavedPlaces() async {
-    if (!AppHttp.authenticated) {
+    if (!AppHttp.canReadDevicePrivateData) {
       await _showGuestAccess(saved: true);
       return;
     }
@@ -4136,7 +4155,9 @@ class _MainScreenState extends SafeState<MainScreen>
                                   ),
                                 if (_preview.visible)
                                   PersistentPlacePanel(
-                                      onPlanRouteRequested: _requestsFrom(AppHttp.sessionRevision.value),
+                                    onPlanRouteRequested: _requestsFrom(
+                                      AppHttp.sessionRevision.value,
+                                    ),
                                     externalNavigation:
                                         widget.externalNavigation ??
                                         const ExternalNavigation(),

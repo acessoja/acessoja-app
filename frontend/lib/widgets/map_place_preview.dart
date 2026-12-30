@@ -1,3 +1,4 @@
+import 'offline_notice.dart';
 import 'accessibility_category_carousel.dart';
 import 'comparison_selection.dart';
 import '../screens/visit_plan_screen.dart';
@@ -295,6 +296,7 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            SavedInformation(widget.place),
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -302,8 +304,9 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: categoryVisual(p.category).color
-                        .withValues(alpha: .12),
+                    color: categoryVisual(
+                      p.category,
+                    ).color.withValues(alpha: .12),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: ExcludeSemantics(
@@ -326,8 +329,9 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                         context.placeName(p),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
@@ -373,8 +377,9 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   context.placeSubtype(p),
                 ].where((value) => value.trim().isNotEmpty).toSet().join(' · '),
                 key: const ValueKey('preview-subcategory'),
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: colors.muted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: colors.muted),
               ),
             ),
             if (p.address.trim().isNotEmpty)
@@ -399,8 +404,9 @@ class _MapPlacePreviewState extends State<MapPlacePreview> {
                   'Endereço não informado',
                   'Address not provided',
                 ),
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: colors.muted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
             if (widget.outsideResults)
               Semantics(

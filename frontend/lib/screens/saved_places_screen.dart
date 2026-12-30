@@ -1,3 +1,4 @@
+import '../widgets/offline_notice.dart';
 import '../models/place_distance.dart';
 
 import 'dart:async';
@@ -90,7 +91,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   Future<void> _loadLists() async {
-    if (!controller.authenticated) return;
+    if (!controller.canReadSaved) return;
     final request = ++_listsRequest;
     final session = controller.session;
     try {
@@ -185,7 +186,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   Future<void> _refresh() async {
-    if (!controller.authenticated) return;
+    if (!controller.canReadSaved) return;
     final lists = _loadLists();
     await controller.load(query: _query, force: true);
     await lists;
@@ -272,7 +273,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     child: Builder(builder: _build),
   );
   Widget _build(BuildContext context) {
-    if (!controller.authenticated) {
+    if (!controller.canReadSaved) {
       final expired = AppHttp.session.status == AuthStatus.expired;
       return Scaffold(
         appBar: AppBar(title: Text(context.l10n.savedPlaces)),
@@ -361,6 +362,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (rows.isNotEmpty) SavedInformation(rows.first.place),
                       if (state.loaded || rows.isNotEmpty)
                         Semantics(
                           liveRegion: true,
@@ -461,7 +463,15 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                     final row = rows[i];
                     return LocalCard(
                       key: ValueKey('saved-local-${row.localId}'),
-                      onPlanPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VisitPlanScreen(place: MapPlace.internal(row.place), onRouteRequested: widget.onRouteRequested))),
+                      onPlanPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => VisitPlanScreen(
+                            place: MapPlace.internal(row.place),
+                            onRouteRequested: widget.onRouteRequested,
+                          ),
+                        ),
+                      ),
                       place: row.place,
                       distanceLabel: _distance(row.place),
                       displayNameBuilder: (name) => name,
@@ -473,8 +483,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                           ? null
                           : () => dispatchRouteRequest(
                               context,
-                              PlaceRouteRequest(row.place)
-                                  .through(RouteEntrySource.saved),
+                              PlaceRouteRequest(
+                                row.place,
+                              ).through(RouteEntrySource.saved),
                               widget.onRouteRequested,
                             ),
                     );

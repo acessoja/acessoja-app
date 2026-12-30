@@ -89,7 +89,9 @@ class HttpApiService implements ApiService {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         if (data['status'] == 'success' &&
             (kIsWeb || data['token'] is String)) {
-          AppHttp.clearSession();
+          // Validated reauthentication preserves this owner's protected drafts;
+          // saveSession binds the new owner and deletes another account's data.
+          AppHttp.clearSession(discardOffline: false);
           final loginGeneration = AppHttp.sessionRevision.value;
           if (kIsWeb) {
             AppHttp.csrfToken = data['csrfToken'] as String?;

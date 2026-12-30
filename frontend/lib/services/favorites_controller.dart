@@ -53,6 +53,7 @@ class FavoritesController extends ChangeNotifier {
   int? _total;
   int get session => _session;
   bool get authenticated => AppHttp.authenticated;
+  bool get canReadSaved => AppHttp.canReadDevicePrivateData;
   bool _current(int revision) =>
       !_disposed &&
       revision == _session &&
@@ -235,7 +236,7 @@ class FavoritesController extends ChangeNotifier {
   }) {
     final key = queryKey(query), state = listing(query);
     activeQuery = key;
-    if (!authenticated || _pending.isNotEmpty) {
+    if (!canReadSaved || _pending.isNotEmpty) {
       return Future.value();
     }
     if (state.loading && !force) {

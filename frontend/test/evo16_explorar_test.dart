@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:flutter_application_1/navigation.dart';
 import 'package:flutter_application_1/screens/explorar_screen.dart';
 import 'package:flutter_application_1/services/app_http.dart';
+import 'package:flutter_application_1/services/places_service.dart';
 import 'package:flutter_application_1/widgets/local_card.dart';
 import 'map_sprint2_test.dart' as fixture;
 
@@ -32,6 +33,8 @@ void main() {
 
   testWidgets('Explorar deduplica, encaminha rota e recupera paginação',
       (tester) async {
+    var recoveryTime = DateTime.now();
+    PlacesService.resetOfflineRecovery(clock: () => recoveryTime);
     var attempts = 0;
     PlaceRouteRequest? route;
     AppHttp.client = MockClient((request) async {
@@ -81,6 +84,7 @@ void main() {
 
     await pressButton('Carregar mais');
     expect(find.byType(LocalCard), findsOneWidget);
+    recoveryTime = recoveryTime.add(const Duration(seconds: 16));
     await pressButton('Tentar novamente');
     expect(attempts, 2);
     await tester.scrollUntilVisible(find.text('Local 2'), 250,

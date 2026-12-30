@@ -7,6 +7,8 @@ import '../config.dart';
 import '../models/map_place.dart';
 import 'app_http.dart';
 import 'card127_performance_probe.dart';
+import 'offline_repository.dart';
+import 'places_service.dart';
 
 class MapIndexSnapshot {
   const MapIndexSnapshot({
@@ -36,6 +38,8 @@ class MapIndexRepository {
   static const schemaVersion = 1;
   static const storageKey = 'public_map_index_v1';
   static const endpointPath = '/api/locais/indice-mapa/';
+  static const maxPlaces = 5000, maxBytes = 4 * 1024 * 1024;
+  static const ttl = Duration(days: 30);
   final Future<SharedPreferences> Function() _preferences;
   final DateTime Function() _clock;
 
@@ -44,6 +48,9 @@ class MapIndexRepository {
     final encoded = prefs.getString(storageKey);
     if (encoded == null) return null;
     try {
+      if (utf8.encode(encoded).length > maxBytes) {
+        throw const FormatException('Map index budget');
+      }
       final raw = jsonDecode(encoded);
       if (raw is! Map ||
           raw['schema_version'] != schemaVersion ||
@@ -56,11 +63,29 @@ class MapIndexRepository {
         throw const FormatException('Invalid saved map index');
       }
       final places = _parsePlaces(raw['results'] as List);
+      final storedAt = DateTime.parse(raw['stored_at'] as String);
+      if (_clock().difference(storedAt) >= ttl ||
+          storedAt.isAfter(_clock()) ||
+          places.length > maxPlaces) {
+        throw const FormatException('Expired map index');
+      }
       if (places.length != (raw['results'] as List).length) {
         throw const FormatException('Invalid saved map index entries');
       }
       return MapIndexSnapshot(
-        places: List.unmodifiable(places),
+        places: List.unmodifiable(
+          places.map(
+            (p) => p.isExternal
+                ? MapPlace.external({
+                    ...p.data,
+                    '_saved_at': storedAt.toUtc().toIso8601String(),
+                  })
+                : MapPlace.internal({
+                    ...p.data,
+                    '_saved_at': storedAt.toUtc().toIso8601String(),
+                  }),
+          ),
+        ),
         version: raw['catalog_version'] as String,
         etag: raw['etag'] as String,
         complete: raw['complete'] as bool,
@@ -76,6 +101,7 @@ class MapIndexRepository {
   }
 
   Future<MapIndexSnapshot> refresh({MapIndexSnapshot? cached}) async {
+    final started = _clock();
     final previous = cached ?? await readCached();
     final requestClock = Stopwatch()..start();
     late final http.Response response;
@@ -112,10 +138,19 @@ class MapIndexRepository {
       if (previous == null) {
         throw const FormatException('Map index returned 304 without cache');
       }
-      return previous;
+      final refreshed = MapIndexSnapshot(
+        places: previous.places,
+        version: previous.version,
+        etag: previous.etag,
+        complete: previous.complete,
+        storedAt: started,
+        coverage: previous.coverage,
+      );
+      await _store(refreshed);
+      return refreshed;
     }
     if (response.statusCode != 200) {
-      throw StateError('map_index_http_${response.statusCode}');
+      throw PlacesException.fromResponse(response);
     }
     final body = jsonDecode(utf8.decode(response.bodyBytes));
     if (body is! Map ||
@@ -130,7 +165,8 @@ class MapIndexRepository {
       throw const FormatException('Invalid public map index');
     }
     final places = _parsePlaces(body['results'] as List);
-    if (places.length != (body['results'] as List).length ||
+    if (places.length > maxPlaces ||
+        places.length != (body['results'] as List).length ||
         (places.map((place) => place.id).toSet().length != places.length)) {
       throw const FormatException(
         'Duplicate or invalid public map index entry',
@@ -145,7 +181,7 @@ class MapIndexRepository {
       version: body['catalog_version'] as String,
       etag: etag,
       complete: body['complete'] as bool,
-      storedAt: _clock(),
+      storedAt: started,
       coverage: Map<String, dynamic>.unmodifiable(
         Map<String, dynamic>.from(body['coverage'] as Map),
       ),
@@ -153,24 +189,32 @@ class MapIndexRepository {
     if (!snapshot.complete && previous?.complete == true) {
       return previous!;
     }
-    if (previous?.version == snapshot.version &&
-        previous?.complete == snapshot.complete) {
-      return snapshot;
-    }
-    final prefs = await _preferences();
-    await prefs.setString(
-      storageKey,
-      jsonEncode({
-        'schema_version': schemaVersion,
-        'catalog_version': snapshot.version,
-        'etag': snapshot.etag,
-        'complete': snapshot.complete,
-        'stored_at': snapshot.storedAt.toUtc().toIso8601String(),
-        'coverage': snapshot.coverage,
-        'results': [for (final place in snapshot.places) place.data],
-      }),
-    );
+    await _store(snapshot);
     return snapshot;
+  }
+
+  Future<void> _store(MapIndexSnapshot snapshot) async {
+    final prefs = await _preferences();
+    final previous = await readCached();
+    if (previous != null && previous.storedAt.isAfter(snapshot.storedAt)) {
+      return;
+    }
+    final encoded = jsonEncode({
+      'schema_version': schemaVersion,
+      'catalog_version': snapshot.version,
+      'etag': snapshot.etag,
+      'complete': snapshot.complete,
+      'stored_at': snapshot.storedAt.toUtc().toIso8601String(),
+      'coverage': snapshot.coverage,
+      'results': [
+        for (final place in snapshot.places)
+          OfflineRepository.publicPlace(place.toMap()),
+      ],
+    });
+    if (utf8.encode(encoded).length > maxBytes) {
+      throw const FormatException('Map index budget');
+    }
+    await prefs.setString(storageKey, encoded);
   }
 
   List<MapPlace> _parsePlaces(List raw) => [
