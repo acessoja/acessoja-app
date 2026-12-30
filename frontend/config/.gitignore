@@ -3,3 +3,9 @@
 *
 !.gitignore
 !dev.example.json
+
+# Public environment templates only; never put credentials here.
+!local.json
+!staging.json
+!release.json
+!local.android.json

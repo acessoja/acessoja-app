@@ -1,0 +1,44 @@
+[
+  {
+    "name": "flutter-analyze-final",
+    "command": [
+      "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+      "analyze",
+      "lib/config.dart",
+      "test/release_config_test.dart"
+    ],
+    "exit_code": 0
+  },
+  {
+    "name": "staging-rejects-http",
+    "command": [
+      "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+      "test",
+      "test/release_config_test.dart",
+      "--dart-define=APP_ENV=staging",
+      "--dart-define=API_BASE_URL=http://localhost:8000"
+    ],
+    "exit_code": 0
+  },
+  {
+    "name": "staging-accepts-https",
+    "command": [
+      "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+      "test",
+      "test/release_config_test.dart",
+      "--dart-define=APP_ENV=staging",
+      "--dart-define=API_BASE_URL=https://pilot.example.org"
+    ],
+    "exit_code": 0
+  },
+  {
+    "name": "release-requires-url",
+    "command": [
+      "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+      "test",
+      "test/release_config_test.dart",
+      "--dart-define=APP_ENV=release"
+    ],
+    "exit_code": 0
+  }
+]

@@ -1,0 +1,10 @@
+{
+  "status": "PASSOU",
+  "scope": "local compiled Web in integrated browser, not HTTPS or full authenticated E2E",
+  "worker": "offline_shell.js",
+  "state": "activated",
+  "cache": "acessoja-shell-66137210f94ff87a9748",
+  "cachedFiles": 54,
+  "dynamicApiCached": false,
+  "manifestCached": false
+}

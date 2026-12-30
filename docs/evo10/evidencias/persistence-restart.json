@@ -1,0 +1,8 @@
+{
+  "status": "PASSOU",
+  "scope": "SQLite isolated synthetic fixture after API process restart",
+  "counts": {
+    "favorites": 1,
+    "reviews": 1
+  }
+}

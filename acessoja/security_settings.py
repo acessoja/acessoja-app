@@ -28,8 +28,8 @@ def public_origin(value, secure=False):
 
 def configure_security(config, env):
     stage = env("APP_ENV", default="local")
-    require(stage in {"local", "staging"}, "APP_ENV must be local or staging.")
-    strict = stage == "staging"
+    require(stage in {"local", "staging", "release"}, "APP_ENV must be local, staging or release.")
+    strict = stage in {"staging", "release"}
     origin = public_origin(env("FRONTEND_PUBLIC_ORIGIN", default="http://localhost:7357"), strict)
     reset_url = env("PASSWORD_RESET_CONFIRM_URL", default="#/recuperar-senha/{uid}/{token}")
     require(reset_url == "#/recuperar-senha/{uid}/{token}", "Unsupported PASSWORD_RESET_CONFIRM_URL route.")

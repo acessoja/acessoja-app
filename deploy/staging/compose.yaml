@@ -5,8 +5,8 @@ x-app: &app
     dockerfile: deploy/staging/Dockerfile
   env_file: ${STAGING_ENV_FILE:?Set the absolute private staging env file path}
   environment:
-    DJANGO_SETTINGS_MODULE: acessoja.settings_staging
-    APP_ENV: staging
+    DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-acessoja.settings_staging}
+    APP_ENV: ${APP_ENV:-staging}
     DEBUG: 'False'
     DELETION_JOURNAL_DIR: /var/lib/acessoja/deletions
     MEDIA_ROOT: /var/lib/acessoja/media
@@ -71,8 +71,8 @@ services:
       dockerfile: deploy/staging/Dockerfile.backup
     env_file: ${STAGING_ENV_FILE:?Set the absolute private staging env file path}
     environment:
-      DJANGO_SETTINGS_MODULE: acessoja.settings_staging
-      APP_ENV: staging
+      DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-acessoja.settings_staging}
+      APP_ENV: ${APP_ENV:-staging}
       DEBUG: 'False'
       DELETION_JOURNAL_DIR: /var/lib/acessoja/deletions
       MEDIA_ROOT: /var/lib/acessoja/media

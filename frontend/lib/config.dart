@@ -8,6 +8,18 @@ import 'package:flutter/foundation.dart'
 /// flutter run --dart-define=API_BASE_URL=http://192.168.0.10:8000
 /// flutter build apk --dart-define=API_BASE_URL=https://api.acessoja.com.br
 class Config {
+  static const environment = String.fromEnvironment(
+    'APP_ENV',
+    defaultValue: 'local',
+  );
+  static const appVersion = String.fromEnvironment(
+    'APP_VERSION',
+    defaultValue: '1.0.0+1',
+  );
+  static const commitSha = String.fromEnvironment(
+    'COMMIT_SHA',
+    defaultValue: 'unversioned',
+  );
   static const externalFreshSeconds = int.fromEnvironment(
     'EXTERNAL_FRESH_SECONDS',
     defaultValue: 300,
@@ -41,6 +53,20 @@ class Config {
   );
 
   static String get baseUrl {
+    if (environment != 'local') {
+      final uri = Uri.tryParse(_apiBaseUrlOverride);
+      if (!{'staging', 'release'}.contains(environment) ||
+          uri == null ||
+          uri.scheme != 'https' ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty ||
+          uri.hasQuery ||
+          uri.hasFragment) {
+        throw StateError(
+          'Staging/release requires an explicit public HTTPS API_BASE_URL',
+        );
+      }
+    }
     if (_apiBaseUrlOverride.isNotEmpty) {
       return _apiBaseUrlOverride.replaceFirst(RegExp(r'/+$'), '');
     }

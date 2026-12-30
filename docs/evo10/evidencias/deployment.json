@@ -1,0 +1,19 @@
+{
+  "utc": "2026-12-30T14:12:57.766256+00:00",
+  "area": "deployment",
+  "deployment_fixture_only": true,
+  "results": [
+    {
+      "name": "release-check-deploy",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "manage.py",
+        "check",
+        "--deploy"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "release-check-deploy.log"
+    }
+  ]
+}

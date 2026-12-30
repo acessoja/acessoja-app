@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1] / "frontend" / "build" / "web"
 def prepare():
     files = sorted(
         p for p in ROOT.rglob("*")
-        if p.is_file() and p.name not in {"offline_shell.js", ".last_build_id"}
+        if p.is_file() and p.name not in {"offline_shell.js", ".last_build_id", "release-manifest.json"}
         and p.suffix not in {".map", ".gz"}
     )
     if not (ROOT / "main.dart.js").exists():

@@ -25,7 +25,8 @@ class LivenessView(APIView):
 
     @extend_schema(tags=["Operação"], responses=HealthSerializer, summary="Verificar processo sem dados internos")
     def get(self, request):
-        return Response({"status": "ok"}, headers={"Cache-Control": "no-store"})
+        return Response({"status": "ok"}, headers={"Cache-Control": "no-store", "X-App-Version": settings.APP_VERSION,
+                                                   "X-Commit-SHA": settings.COMMIT_SHA})
 
 
 class ReadinessView(LivenessView):
@@ -34,7 +35,7 @@ class ReadinessView(LivenessView):
     def get(self, request):
         ready = True
         try:
-            if settings.APP_ENV == "staging":
+            if settings.APP_ENV in {"staging", "release"}:
                 journal_identity()
             with connection.cursor() as cursor:
                 cursor.execute("SELECT 1")

@@ -9,6 +9,7 @@ import sys
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--env-file', required=True)
+    parser.add_argument('--environment', choices=['staging', 'release'], default='staging')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     path = Path(args.env_file)
@@ -20,8 +21,8 @@ def main():
         parser.error('Supply the command to run after --env-file.')
     import environ
     environ.Env.read_env(path, overwrite=True)
-    os.environ['APP_ENV'] = 'staging'
-    os.environ['DJANGO_SETTINGS_MODULE'] = 'acessoja.settings_staging'
+    os.environ['APP_ENV'] = args.environment
+    os.environ['DJANGO_SETTINGS_MODULE'] = f'acessoja.settings_{args.environment}'
     os.environ['DEBUG'] = 'False'
     return subprocess.run(args.command, cwd=Path(__file__).resolve().parent.parent).returncode
 

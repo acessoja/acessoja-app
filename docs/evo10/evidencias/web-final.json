@@ -1,0 +1,14 @@
+{
+  "command": [
+    "C:/Users/User/acessoja-app/.venv/Scripts/python.exe",
+    "scripts/release_build.py",
+    "--flutter",
+    "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+    "--config",
+    "frontend/config/local.json",
+    "--target",
+    "web"
+  ],
+  "exit_code": 0,
+  "reason": "Preserve EVO09 offline static shell and local CanvasKit"
+}

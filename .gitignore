@@ -90,3 +90,8 @@ frontend/config/dev.local.json
 /deploy/performance/results/
 /reports/pfc-ciclo03/
 /reports/pfc-ciclo03.zip
+
+!.env.release.example
+
+# EVO10 local gate logs, isolated databases and build evidence
+/reports/evo10/

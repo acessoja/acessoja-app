@@ -58,7 +58,7 @@ def journal_document(receipt, state):
 
 
 def write_receipt(receipt, state):
-    journal_identity(initialize=settings.APP_ENV != "staging")
+    journal_identity(initialize=settings.APP_ENV not in {"staging", "release"})
     root = Path(settings.DELETION_JOURNAL_DIR)
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     if root.is_symlink():
