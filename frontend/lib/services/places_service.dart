@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'offline_repository.dart';
+import 'offline_status.dart';
+import '../models/public_place_link.dart';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -89,7 +93,184 @@ class ExternalPlacesResult {
 class PlacesService {
   const PlacesService();
 
+  Future<Map<String, dynamic>> _cachedPlace(
+    String key,
+    Future<Map<String, dynamic>> Function() fetch,
+  ) async {
+    final started = DateTime.now();
+    try {
+      final value = await fetch();
+      try {
+        unawaited(OfflineRepository.instance.put(
+          key, OfflineRepository.publicPlace(value), started,
+        ).catchError((Object _) {}));
+      } catch (_) {
+        /* Online result remains useful. */
+      }
+      OfflineStatus.instance.success();
+      return value;
+    } catch (error) {
+      if (error is PlacesException && [404, 410].contains(error.status)) {
+        unawaited(OfflineRepository.instance.remove(key).catchError((Object _) {}));
+      }
+      if (!OfflineStatus.instance.failure(error)) rethrow;
+      final row = await OfflineRepository.instance.read(key);
+      if (row == null) rethrow;
+      OfflineStatus.instance.failure(error, hasSaved: true);
+      return {
+        ...Map<String, dynamic>.from(row['value'] as Map),
+        '_saved_at': row['at'],
+      };
+    }
+  }
+
+  static final _cooldowns = <String, DateTime>{};
+  static final _failures = <String, Object>{};
+  static final _pendingPages = <String, Future<DiscoveryPage>>{};
+  static DateTime Function() recoveryClock = DateTime.now;
+  static void resetOfflineRecovery({DateTime Function()? clock}) {
+    _cooldowns.clear();
+    _failures.clear();
+    recoveryClock = clock ?? DateTime.now;
+  }
+
+  Future<DiscoveryPage?> _localSearch(DiscoveryQuery query, bool catalog) async {
+    // No implicit global search: without an explicit area only an exact saved
+    // query is eligible. Never reconstruct private proximity/personal ranking.
+    final box = query.bounds;
+    if (box == null || box.length != 4 || query.personal || query.origin != null) return null;
+    final documents = await OfflineRepository.instance.publicDocuments();
+    final matches = <String, MapPlace>{};
+    for (final row in documents.values.whereType<Map>()) {
+      final raw = row['value'];
+      if (raw is! Map || raw['nome'] is! String) continue;
+      final data = {...Map<String, dynamic>.from(raw), '_saved_at': row['at']};
+      final external = data['source'] == 'openstreetmap' || data['external_id'] != null;
+      if (catalog && !external || !catalog && !query.unified && external) continue;
+      final place = external ? MapPlace.external(data) : MapPlace.internal(data);
+      if (!place.hasCoordinates || place.latitude! < box[1] || place.latitude! > box[3] ||
+          place.longitude! < box[0] || place.longitude! > box[2] ||
+          !place.matches(query.search) || !query.filters.matches(place)) {
+        continue;
+      }
+      matches[place.id] = place;
+    }
+    if (matches.isEmpty) return null;
+    final rows = matches.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+    return DiscoveryPage(rows, null, rows.length, complete: false);
+  }
+
+  Future<DiscoveryPage> _cachedPage(
+    DiscoveryQuery query,
+    String? next,
+    bool catalog,
+    Future<DiscoveryPage> Function() fetch,
+  ) {
+    final key = '$catalog:${query.identity}:$next';
+    if (query.personal || query.origin != null && (query.bounds == null || next != null)) return fetch();
+    final pending = _pendingPages[key];
+    if (pending != null) return pending;
+    final work = _readCachedPage(query, next, catalog, fetch);
+    _pendingPages[key] = work;
+    work.then<void>(
+      (_) => _pendingPages.remove(key),
+      onError: (Object _) {
+        _pendingPages.remove(key);
+      },
+    );
+    return work;
+  }
+
+  Future<DiscoveryPage> _readCachedPage(
+    DiscoveryQuery query,
+    String? next,
+    bool catalog,
+    Future<DiscoveryPage> Function() fetch,
+  ) async {
+    if (query.personal) {
+      return fetch(); // Do not persist personal criteria in public storage.
+    }
+    final safeParameters = {...query.parameters}..remove('origin_lat')..remove('origin_lon');
+    if (query.origin != null) safeParameters['ordering'] = 'name';
+    final publicIdentity = query.origin == null ? query.identity : jsonEncode([
+      query.unified, {for (final key in safeParameters.keys.toList()..sort()) key: safeParameters[key]},
+    ]);
+    final key = 'query:$catalog:$publicIdentity:${next ?? "first"}';
+    final started = DateTime.now();
+    try {
+      final until = _cooldowns['$catalog'];
+      if (until != null && recoveryClock().isBefore(until)) {
+        throw _failures['$catalog']!;
+      }
+      final page = await fetch();
+      _cooldowns.remove('$catalog');
+      _failures.remove('$catalog');
+      final rows = [
+        for (final p in page.places)
+          {
+            'external': p.isExternal,
+            'data': OfflineRepository.publicPlace(p.data),
+          },
+      ];
+      final documents = <String, Object>{};
+      for (final p in page.places) {
+        if (p.internalId != null && !p.isExternal) {
+          documents['internal:${p.internalId}'] = OfflineRepository.publicPlace(p.data);
+        }
+        final publicId = PublicPlaceLink.identity(p);
+        if (publicId != null) documents['public:$publicId'] = OfflineRepository.publicPlace(p.toMap());
+      }
+      documents[key] = {'rows': rows, 'version': page.catalogVersion};
+      unawaited(OfflineRepository.instance.putMany(documents, started).catchError((Object _) {}));
+      OfflineStatus.instance.success();
+      return page;
+    } catch (error) {
+      if (!OfflineStatus.instance.failure(error)) rethrow;
+      final previousCooldown = _cooldowns['$catalog'];
+      if (previousCooldown == null ||
+          !recoveryClock().isBefore(previousCooldown)) {
+        _cooldowns['$catalog'] = recoveryClock().add(Duration(seconds: error is PlacesException ? error.retryAfterSeconds ?? 15 : 15));
+      }
+      _failures['$catalog'] = error;
+      final saved = await OfflineRepository.instance.read(key);
+      if (saved == null) {
+        final local = await _localSearch(query, catalog);
+        if (local == null) rethrow;
+        OfflineStatus.instance.failure(error, hasSaved: true);
+        return local;
+      }
+      final value = saved['value'] as Map;
+      final rows = (value['rows'] as List).map((r) {
+        final data = {
+          ...Map<String, dynamic>.from(r['data'] as Map),
+          '_saved_at': saved['at'],
+        };
+        return r['external'] == true
+            ? MapPlace.external(data)
+            : MapPlace.internal(data);
+      }).toList();
+      OfflineStatus.instance.failure(error, hasSaved: true);
+      return DiscoveryPage(
+        rows,
+        null,
+        rows.length,
+        catalogVersion: value['version'] as String?,
+        complete: false,
+      );
+    }
+  }
+
   Future<MapPlace> resolvePublicPlace(String identity) async {
+    final value = await _cachedPlace(
+      'public:$identity',
+      () async => (await _resolvePublicPlace(identity)).data,
+    );
+    return value['source'] == 'openstreetmap' || value['external_id'] != null
+        ? MapPlace.external(value)
+        : MapPlace.internal(value);
+  }
+
+  Future<MapPlace> _resolvePublicPlace(String identity) async {
     final response = await AppHttp.get(
       Uri.parse(
         '${Config.baseUrl}/api/locais/publicos/${Uri.encodeComponent(identity)}/',
@@ -109,15 +290,25 @@ class PlacesService {
   Future<DiscoveryPage> fetchDiscoveryPage({
     required DiscoveryQuery query,
     String? next,
-  }) => query.unified
-      ? _fetchUnified(query, next)
-      : _fetchPage(query: query, next: next);
+  }) => _cachedPage(
+    query,
+    next,
+    false,
+    () => query.unified
+        ? _fetchUnified(query, next)
+        : _fetchPage(query: query, next: next),
+  );
 
   Future<DiscoveryPage> fetchCatalogPage({
     required DiscoveryQuery query,
     String? next,
     String? version,
-  }) => _fetchPage(query: query, next: next, catalog: true, version: version);
+  }) => _cachedPage(
+    query,
+    next,
+    true,
+    () => _fetchPage(query: query, next: next, catalog: true, version: version),
+  );
 
   Future<DiscoveryPage> _fetchPage({
     required DiscoveryQuery query,
@@ -377,7 +568,10 @@ class PlacesService {
     }
   }
 
-  Future<Map<String, dynamic>> fetchCatalogPlace(int id) async {
+  Future<Map<String, dynamic>> fetchCatalogPlace(int id) =>
+      _cachedPlace('catalog:$id', () => _fetchCatalogPlace(id));
+
+  Future<Map<String, dynamic>> _fetchCatalogPlace(int id) async {
     final response = await AppHttp.get(
       Uri.parse('${Config.baseUrl}/api/locais/catalogo/$id/'),
     );
@@ -412,7 +606,10 @@ class PlacesService {
     return Map<String, dynamic>.from(data);
   }
 
-  Future<Map<String, dynamic>> fetchPlace(int id) async {
+  Future<Map<String, dynamic>> fetchPlace(int id) =>
+      _cachedPlace('internal:$id', () => _fetchPlace(id));
+
+  Future<Map<String, dynamic>> _fetchPlace(int id) async {
     final response = await AppHttp.get(
       Uri.parse('${Config.baseUrl}/api/locais/$id/'),
     ).timeout(const Duration(seconds: 12));
@@ -500,8 +697,9 @@ class PlacesService {
 
   Future<List<Map<String, dynamic>>> geocode(String query) async {
     final response = await AppHttp.get(
-      Uri.parse('${Config.baseUrl}/api/locais/geocodificar/')
-          .replace(queryParameters: {'q': query.trim()}),
+      Uri.parse(
+        '${Config.baseUrl}/api/locais/geocodificar/',
+      ).replace(queryParameters: {'q': query.trim()}),
     );
     if (response.statusCode != 200) {
       throw PlacesException.fromResponse(response);
@@ -601,8 +799,9 @@ class PlacesService {
       if (sources.isNotEmpty) 'origens': sources.join(','),
       if (includeUnknown) 'incluir_desconhecidos': 'true',
     };
-    var uri = Uri.parse('${Config.baseUrl}/api/locais/')
-        .replace(queryParameters: queryParams);
+    var uri = Uri.parse(
+      '${Config.baseUrl}/api/locais/',
+    ).replace(queryParameters: queryParams);
     final endpoint = uri;
     final visited = <String>{};
     final result = <int, Map<String, dynamic>>{};

@@ -1,3 +1,6 @@
+import 'offline_repository.dart';
+import 'auth_session_controller.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config.dart';
@@ -54,6 +57,100 @@ class FavoritesService {
   }
 
   Future<FavoritePage> page({
+    required int session,
+    String query = '',
+    Uri? next,
+  }) async {
+    final owner = AppHttp.userId;
+    final started = DateTime.now();
+    final key = '$query:${next ?? "first"}';
+    try {
+      if (!AppHttp.authenticated &&
+          AppHttp.session.status == AuthStatus.offlineRetry) {
+        throw const FavoriteException(0);
+      }
+      final page = await _page(session: session, query: query, next: next);
+      if (owner != null &&
+          owner == AppHttp.userId &&
+          session == AppHttp.sessionRevision.value) {
+        try {
+          await OfflineRepository.instance.updatePrivate(owner, (doc) {
+            final pages = Map<String, dynamic>.from(
+              doc['favoritePages'] as Map? ?? {},
+            );
+            final previous = pages[key];
+            if (previous is Map &&
+                DateTime.parse(previous['at'] as String).isAfter(started)) {
+              return;
+            }
+            pages.remove(key);
+            pages[key] = {
+              'at': started.toUtc().toIso8601String(),
+              'rows': [
+                for (final row in page.items)
+                  {
+                    'id': row.id,
+                    'local': row.localId,
+                    'created': row.createdAt.toUtc().toIso8601String(),
+                    'place': OfflineRepository.publicPlace(row.place),
+                  },
+              ],
+            };
+            while (pages.length > 30) {
+              pages.remove(pages.keys.first);
+            }
+            doc['favoritePages'] = pages;
+          });
+          for (final row in page.items) {
+            unawaited(OfflineRepository.instance.put(
+              'internal:${row.localId}',
+              OfflineRepository.publicPlace(row.place),
+              started,
+            ).catchError((Object _) {}));
+          }
+        } catch (_) {
+          /* Online data remains usable if protected storage is unavailable. */
+        }
+      }
+      return page;
+    } catch (error) {
+      final canFallback = error is FavoriteException
+          ? error.status == 0 || error.status == 429 || error.status >= 500
+          : error is! FormatException;
+      if (!canFallback ||
+          owner == null ||
+          owner != AppHttp.userId ||
+          session != AppHttp.sessionRevision.value) {
+        rethrow;
+      }
+      final doc = await OfflineRepository.instance.privateDocument(owner);
+      final saved = (doc['favoritePages'] as Map?)?[key];
+      final stamp = saved is Map ? DateTime.tryParse('${saved['at']}') : null;
+      if (stamp == null ||
+          DateTime.now().difference(stamp) >= OfflineRepository.ttl) {
+        rethrow;
+      }
+      if (owner != AppHttp.userId || session != AppHttp.sessionRevision.value) {
+        throw const FavoriteException(401);
+      }
+      final rows = (saved['rows'] as List)
+          .map(
+            (v) => Favorite(
+              v['id'] as int,
+              v['local'] as int,
+              DateTime.parse(v['created'] as String),
+              {
+                ...Map<String, dynamic>.from(v['place'] as Map),
+                '_saved_at': saved['at'],
+              },
+            ),
+          )
+          .toList();
+      return FavoritePage(rows, rows.length, rows.length, null);
+    }
+  }
+
+  Future<FavoritePage> _page({
     required int session,
     String query = '',
     Uri? next,

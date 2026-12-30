@@ -12,6 +12,8 @@ Este índice separa orientação **vigente** de **registros históricos**. Antes
 
 ## Documentação por área
 
+- [EVO-09: consulta offline, rascunhos e sincronização](entregas/EVO09_OFFLINE_SINCRONIZACAO.md).
+
 - [Acessibilidade: dados e migração](ACESSIBILIDADE_DADOS_E_MIGRACAO.md), [agregação](AGREGACAO_ACESSIBILIDADE.md) e [painel](PAINEL_ACESSIBILIDADE.md).
 - [Preferências e filtros](FILTROS_E_PREFERENCIAS_ACESSIBILIDADE.md); [locais salvos e favoritos](FAVORITOS_E_LOCAIS_SALVOS.md).
 - [Mapa, busca e cadastro](MAPA_BUSCA_ROTAS_CARDS_28_33.md); [rotas acessíveis](ROTAS_ACESSIVEIS.md); [histórico de rotas](HISTORICO_DE_ROTAS.md).

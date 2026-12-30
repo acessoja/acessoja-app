@@ -1,3 +1,4 @@
+import '../services/offline_contributions.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -293,6 +294,82 @@ class ReviewDraftController extends ChangeNotifier {
     Map<String, Map<String, dynamic>> b,
   ) => a.length == b.length && a.keys.every((key) => mapEquals(a[key], b[key]));
 
+  String? localDraftId;
+  Map<String, dynamic> _offlineObservations = {};
+  bool localOnly = false;
+
+  Future<void> saveLocal({bool queue = false}) async {
+    if (!current || busy || independent || localId < 1) {
+      throw StateError('draft_not_eligible');
+    }
+    if (photos.remaining > 0 ||
+        answers.keys.any((key) => !_surveyIds.contains(key))) {
+      throw StateError('text_and_questionnaire_only');
+    }
+    if (queue) validate();
+    busy = true;
+    changed();
+    try {
+      localDraftId = await OfflineContributions.instance.save(
+        local: localId, body: _body(),
+        reviewId: (review?['id'] as num?)?.toInt(),
+        id: localDraftId, original: review, queue: queue,
+      );
+      localOnly = true;
+    } finally {
+      busy = false;
+      changed();
+    }
+  }
+
+  void restoreLocal(Map<String, dynamic> row) {
+    localDraftId = row['id'] as String?;
+    review = row['original'] is Map
+        ? Map<String, dynamic>.from(row['original'] as Map)
+        : null;
+    final body = Map<String, dynamic>.from(row['body'] as Map);
+    _offlineObservations = Map<String, dynamic>.from(body['expected_observations'] as Map? ?? {});
+    stars = (body['estrelas'] ?? review?['estrelas'] ?? 0) as int;
+    comment = (body['comentario'] ?? review?['comentario'] ?? '').toString();
+    answers.clear();
+    final originalAnswers = review?['answers'];
+    if (originalAnswers is Map) {
+      answers.addAll(Map<String, String>.from(originalAnswers));
+    }
+    if (body['answers'] is Map) {
+      for (final e in (body['answers'] as Map).entries) {
+        if (e.value == null) {
+          answers.remove(e.key);
+        } else {
+          answers[e.key as String] = e.value as String;
+        }
+      }
+    }
+    selected
+      ..clear()
+      ..addAll(answers.keys);
+    details.clear();
+    if (review?['answer_details'] is Map) {
+      for (final e in (review!['answer_details'] as Map).entries) {
+        details[e.key as String] = Map<String, dynamic>.from(e.value as Map);
+      }
+    }
+    if (body['answer_details'] is Map) {
+      for (final e in (body['answer_details'] as Map).entries) {
+        if (e.value == null) {
+          details.remove(e.key);
+        } else {
+          details[e.key as String] = Map<String, dynamic>.from(e.value as Map);
+        }
+      }
+    }
+    loaded = true;
+    loading = false;
+    localOnly = true;
+    error = null;
+    changed();
+  }
+
   Future<void> load({Map<String, dynamic>? initial}) async {
     loading = true;
     error = null;
@@ -350,6 +427,24 @@ class ReviewDraftController extends ChangeNotifier {
       if (current) {
         error = failure;
         loaded = false;
+        final status = failure is ContributionException
+            ? failure.status
+            : failure is EvidenceException
+            ? failure.status
+            : 0;
+        if (!independent && (status == 0 || status >= 500)) {
+          final saved = (await OfflineContributions.instance.rows())
+              .where((r) => r['local'] == localId && r['state'] == 'draft')
+              .firstOrNull;
+          if (!current) return;
+          if (saved != null) {
+            restoreLocal(saved);
+          } else {
+            review = initial;
+            loaded = true;
+            localOnly = true;
+          }
+        }
       }
     } finally {
       if (current) {
@@ -409,6 +504,7 @@ class ReviewDraftController extends ChangeNotifier {
       'operation_id': imageOperationId(),
       'local': localId,
       'expected_observations': {
+        ..._offlineObservations,
         for (final e in _statements.entries)
           e.key:
               '${e.value['revision']}:${e.value['withdrawn'] == true}:${e.value['superseded'] == true}:${e.value['is_valid'] != false}',
@@ -524,19 +620,35 @@ class ReviewDraftController extends ChangeNotifier {
       _reviewBody = body;
       _writeId = (review?['id'] as num?)?.toInt();
     }
+    final durableBody = Map<String, dynamic>.from(_reviewBody!);
+    // Persist before dispatch. If storage fails, do not start an uncertain write.
+    await OfflineContributions.instance.trackLive(
+      durableBody,
+      _writeId,
+      review,
+    );
+    if (!current) return;
     phase = PublicationPhase.savingReview;
     changed();
     try {
       final result = await service.saveReview(_reviewBody!, id: _writeId);
+      await OfflineContributions.instance.finishLive(
+        durableBody['operation_id'] as String,
+        result: result,
+      );
       if (current) {
         _acceptReview(result);
       }
     } catch (failure) {
+      await OfflineContributions.instance.finishLive(
+        durableBody['operation_id'] as String,
+        error: failure,
+      );
       if (!current) {
         return;
       }
       if (failure is ContributionException &&
-          [400, 401, 403, 409, 413, 429].contains(failure.status)) {
+          [400, 401, 403, 409, 413].contains(failure.status)) {
         reviewUncertain = false;
         _reviewBody = null;
         if (failure.status == 409) {
@@ -555,7 +667,8 @@ class ReviewDraftController extends ChangeNotifier {
   }
 
   Future<void> publish() async {
-    if (busy ||
+    if (localOnly ||
+        busy ||
         !current ||
         conflict != null ||
         statementConflict != null ||

@@ -16,6 +16,7 @@ import 'package:flutter_application_1/media/photo_gallery_screen.dart';
 import 'package:flutter_application_1/models/review_draft_controller.dart';
 import 'package:flutter_application_1/screens/review_editor_screen.dart';
 import 'package:flutter_application_1/services/app_http.dart';
+import 'package:flutter_application_1/services/offline_repository.dart';
 import 'package:flutter_application_1/services/contribution_service.dart';
 import 'package:flutter_application_1/services/evidence_service.dart';
 
@@ -248,10 +249,11 @@ Widget app(Widget child, {double scale = 1, String locale = 'pt'}) =>
     );
 
 void main() {
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
     AppHttp.token = 'synthetic';
     AppHttp.userId = 7;
+    await OfflineRepository.instance.bindOwner(7);
   });
   tearDown(AppHttp.clearSession);
   ReviewDraftController draft(

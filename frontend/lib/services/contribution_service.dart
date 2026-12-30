@@ -1,3 +1,4 @@
+import 'places_service.dart' show parseRetryAfter;
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
@@ -183,7 +184,7 @@ class ContributionService {
         _decode(
               response.statusCode,
               response.bodyBytes,
-              retryAfter: int.tryParse(response.headers['retry-after'] ?? ''),
+              retryAfter: parseRetryAfter(response.headers['retry-after']),
             )
             as Map<String, dynamic>;
     if ((body['questionnaire_version'] == surveyVersion ||

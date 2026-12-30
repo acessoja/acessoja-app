@@ -89,6 +89,22 @@ class _SessionGateState extends State<SessionGate> {
                 ),
               ),
               TextButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        MainScreen(userName: session.userName ?? ''),
+                  ),
+                ),
+                child: Text(
+                  accountText(
+                    context,
+                    'Consultar informações salvas',
+                    'Browse saved information',
+                  ),
+                ),
+              ),
+              TextButton(
                 onPressed: AppHttp.clearSession,
                 child: Text(
                   accountText(context, 'Voltar ao login', 'Back to login'),
