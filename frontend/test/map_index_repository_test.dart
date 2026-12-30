@@ -108,6 +108,20 @@ void main() {
       await expectLater(MapIndexRepository().refresh(), throwsFormatException);
     },
   );
+
+  test('offline index expires and drops incompatible or oversized snapshots', () async {
+    var clock = DateTime.utc(2026, 12, 29);
+    AppHttp.client = MockClient((_) async => httpResponse(payload(), headers: {'etag': '"v1"'}));
+    final repository = MapIndexRepository(clock: () => clock);
+    await repository.refresh();
+    final restored = await repository.readCached();
+    expect(restored!.places.single.data['_saved_at'], isNotNull);
+    clock = clock.add(MapIndexRepository.ttl);
+    expect(await repository.readCached(), isNull);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(MapIndexRepository.storageKey, 'x' * (MapIndexRepository.maxBytes + 1));
+    expect(await repository.readCached(), isNull);
+  });
 }
 
 http.Response httpResponse(

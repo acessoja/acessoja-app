@@ -1,3 +1,4 @@
+import '../widgets/offline_notice.dart';
 import '../widgets/comparison_selection.dart';
 import 'visit_plan_screen.dart';
 import 'map_point_picker.dart';
@@ -55,6 +56,7 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
   bool _isLoading = true;
   bool _loadFailed = false;
   bool _unavailable = false, _returnRefreshFailed = false;
+  Map<String, dynamic>? _savedReturn;
   void _sessionChanged() {
     _loadGeneration++;
     if (mounted) {
@@ -75,9 +77,20 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
       return;
     }
     try {
-      await const PlacesService().fetchPlace(id);
+      final refreshed = await const PlacesService().fetchPlace(id);
       if (mounted && _account == AppHttp.sessionRevision.value) {
-        setState(() => _returnRefreshFailed = false);
+        setState(() {
+          _returnRefreshFailed = refreshed['_saved_at'] != null;
+          _savedReturn = _returnRefreshFailed ? refreshed : null;
+        });
+        if (_returnRefreshFailed) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+            context.mapText(
+              'Não foi possível atualizar o local. Os dados anteriores continuam disponíveis.',
+              'Could not refresh the place. Previous data remains available.',
+            ),
+          )));
+        }
       }
     } catch (error) {
       if (!mounted || _account != AppHttp.sessionRevision.value) return;
@@ -255,8 +268,9 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
 
   Widget _buildPlaceHeader() {
     final colors = AppColors.of(context);
-    final name = getLocalDisplayName((widget.place['nome'] ?? '').toString())
-        .replaceAll('\n', ' ');
+    final name = getLocalDisplayName(
+      (widget.place['nome'] ?? '').toString(),
+    ).replaceAll('\n', ' ');
     final address = (widget.place['endereco'] ?? '').toString();
 
     return Container(
@@ -458,8 +472,9 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
                 return;
               }
               await _requestRoute(
-                PlaceRouteRequest(widget.place)
-                    .through(RouteEntrySource.details),
+                PlaceRouteRequest(
+                  widget.place,
+                ).through(RouteEntrySource.details),
               );
             },
             icon: const Icon(Icons.directions_rounded, size: 20),
@@ -725,8 +740,9 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final title = getLocalDisplayName((widget.place['nome'] ?? '').toString())
-        .replaceAll('\n', ' ');
+    final title = getLocalDisplayName(
+      (widget.place['nome'] ?? '').toString(),
+    ).replaceAll('\n', ' ');
 
     return Scaffold(
       backgroundColor: colors.pageBackground,
@@ -852,6 +868,7 @@ class _PlaceDetailScreenState extends SafeState<PlaceDetailScreen> {
                                 ),
                               ),
                             ),
+                          SavedInformation(_savedReturn ?? widget.place),
                           _buildPlaceHeader(),
                           CompareButton(place: widget.place),
                           FavoriteButton(place: widget.place),

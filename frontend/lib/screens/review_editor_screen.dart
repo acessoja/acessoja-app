@@ -1,3 +1,4 @@
+import '../services/offline_contributions.dart';
 import 'package:flutter/material.dart';
 
 import '../models/accessibility_catalog.dart';
@@ -26,6 +27,7 @@ class ReviewEditorScreen extends StatefulWidget {
     super.key,
     required this.place,
     this.review,
+    this.offlineDraft,
     this.service = const ContributionService(),
     this.evidence = const EvidenceService(),
     this.media = const MediaService(),
@@ -34,6 +36,7 @@ class ReviewEditorScreen extends StatefulWidget {
   });
   final Map<String, dynamic> place;
   final Map<String, dynamic>? review;
+  final Map<String, dynamic>? offlineDraft;
   final ContributionService service;
   final EvidenceService evidence;
   final MediaService media;
@@ -116,7 +119,9 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
   }
 
   Future<void> _load() async {
-    if (!AppHttp.authenticated) {
+    if (!AppHttp.authenticated &&
+        !(AppHttp.userId != null &&
+            AppHttp.session.status == AuthStatus.offlineRetry)) {
       return;
     }
     if (_draft.localId < 1 || widget.place['source'] == 'openstreetmap') {
@@ -126,7 +131,22 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
       return;
     }
     final generation = _generation;
-    await _draft.load(initial: widget.review);
+    if (!AppHttp.authenticated && widget.offlineDraft == null) {
+      final local = (await OfflineContributions.instance.rows())
+          .where((r) => r['local'] == _draft.localId && r['state'] == 'draft')
+          .firstOrNull;
+      _draft.restoreLocal(
+        local ??
+            {
+              'body': {'local': _draft.localId},
+              'original': widget.review,
+            },
+      );
+    } else if (widget.offlineDraft != null) {
+      _draft.restoreLocal(widget.offlineDraft!);
+    } else {
+      await _draft.load(initial: widget.review);
+    }
     if (!mounted || generation != _generation || !_draft.current) {
       return;
     }
@@ -136,6 +156,37 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
     );
     if (mounted && generation == _generation && _draft.current) {
       setState(() => _recoveryScope = recovery);
+    }
+  }
+
+  Future<void> _saveOffline(bool queue) async {
+    try {
+      await _draft.saveLocal(queue: queue);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            text(
+              queue
+                  ? 'Aguardando conexão'
+                  : 'Rascunho salvo neste dispositivo.',
+              queue ? 'Waiting for connection' : 'Draft saved on this device.',
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            text(
+              'Não foi possível salvar. Inclua somente texto e questionário; confira o armazenamento e as pendências.',
+              'Could not save. Include text and questionnaire only; check storage and pending items.',
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -226,6 +277,10 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
   }
 
   Future<void> _publish() async {
+    if (_draft.localOnly) {
+      await _saveOffline(true);
+      return;
+    }
     await _draft.publish();
     if (!mounted || !_draft.current) {
       return;
@@ -1131,7 +1186,9 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (!AppHttp.authenticated) {
+    if (!AppHttp.authenticated &&
+        !(AppHttp.userId != null &&
+            AppHttp.session.status == AuthStatus.offlineRetry)) {
       final expired = AppHttp.session.status == AuthStatus.expired;
       return Scaffold(
         appBar: AppBar(title: Text(text('Avaliar', 'Review'))),
@@ -1227,6 +1284,42 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
                       ),
                     ),
                     Text((widget.place['endereco'] ?? '').toString()),
+                    if (!widget.independent &&
+                        _draft.loaded &&
+                        !_draft.busy &&
+                        !_expired) ...[
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          TextButton.icon(
+                            onPressed: () => _saveOffline(false),
+                            icon: const Icon(Icons.save_outlined, size: 20),
+                            label: Text(text('Salvar rascunho', 'Save draft')),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => _saveOffline(true),
+                            icon: const Icon(
+                              Icons.cloud_upload_outlined,
+                              size: 20,
+                            ),
+                            label: Text(
+                              text(
+                                'Enviar quando houver conexão',
+                                'Send when connected',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_draft.localOnly)
+                        Text(
+                          text(
+                            'Rascunho local. Não enviado.',
+                            'Local draft. Not sent.',
+                          ),
+                        ),
+                    ],
                     if (!_draft.loaded) ...[
                       if (_draft.error != null) Text(_failure(_draft.error!)),
                       if (_loginNeeded)

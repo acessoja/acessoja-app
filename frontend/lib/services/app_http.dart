@@ -8,6 +8,7 @@ import 'session_client.dart'
     if (dart.library.js_interop) 'session_client_web.dart';
 
 import '../config.dart';
+import 'offline_repository.dart';
 
 /// Shared timeout policy; preserves the existing URLs, headers and payloads.
 class AppHttp {
@@ -43,6 +44,11 @@ class AppHttp {
 
   static ValueNotifier<int> get sessionRevision => session.revision;
   static bool get authenticated => session.authenticated;
+
+  /// Local reads do not authorize writes or validate a network session.
+  static bool get canReadDevicePrivateData =>
+      authenticated ||
+      userId != null && session.status == AuthStatus.offlineRetry;
   static String? get token => session.token;
   static set token(String? value) {
     if (session.token == value) return;
@@ -57,6 +63,11 @@ class AppHttp {
   static set userId(int? value) {
     if (session.userId == value) return;
     session.userId = value;
+    if (value != null) {
+      unawaited(
+        OfflineRepository.instance.bindOwner(value).catchError((Object _) {}),
+      );
+    }
     session.update(session.status, invalidate: true);
   }
 
@@ -87,14 +98,33 @@ class AppHttp {
         session.profile = profile;
         session.userName = profile['nome'] as String?;
         session.userId = (profile['id_usuario'] as num?)?.toInt();
+        if (session.userId != null) {
+          await OfflineRepository.instance
+              .bindOwner(session.userId!)
+              .catchError((Object _) {});
+        }
+        if (generation != sessionRevision.value) return;
         session.update(AuthStatus.authenticated, invalidate: true);
       } else if (response.statusCode == 401) {
-        clearSession();
+        final owner = await OfflineRepository.instance.savedOwner();
+        if (generation != sessionRevision.value) return;
+        session.userId = owner;
+        session.token = null;
+        session.update(AuthStatus.expired, invalidate: true);
+        await forgetSession();
       } else {
+        final owner = await OfflineRepository.instance.savedOwner();
+        if (generation != sessionRevision.value) return;
+        session.userId = owner;
+        session.userName ??= '';
         session.update(AuthStatus.offlineRetry);
       }
     } catch (_) {
       if (generation == sessionRevision.value) {
+        final owner = await OfflineRepository.instance.savedOwner();
+        if (generation != sessionRevision.value) return;
+        session.userId = owner;
+        session.userName ??= '';
         session.update(AuthStatus.offlineRetry);
       }
     }
@@ -102,6 +132,13 @@ class AppHttp {
 
   static Future<void> saveSession() async {
     session.warning = null;
+    final generation = sessionRevision.value, owner = userId;
+    if (owner != null) {
+      await OfflineRepository.instance.bindOwner(owner).catchError((Object _) {
+        session.warning = 'secure_storage_unavailable';
+      });
+    }
+    if (generation != sessionRevision.value) return;
     final credential = token;
     if (!kIsWeb && credential != null) {
       await _storage(() => store.write(credential));
@@ -112,9 +149,16 @@ class AppHttp {
     if (!kIsWeb) await _storage(store.delete);
   }
 
-  static Future<void> clearSession() async {
+  static Future<void> clearSession({bool discardOffline = true}) async {
+    final cleanup =
+        (discardOffline
+                ? OfflineRepository.instance.clearPrivate()
+                : Future<void>.value())
+            .catchError((Object _) {});
     session.clear();
-    await forgetSession();
+    final credentials = forgetSession();
+    await cleanup;
+    await credentials;
   }
 
   static Future<void> ensureCsrf() async {
@@ -140,8 +184,11 @@ class AppHttp {
         generation == sessionRevision.value &&
         authenticated &&
         response.statusCode == 401) {
-      clearSession();
-      session.update(AuthStatus.expired);
+      // Expiry is not an explicit logout. Keep protected drafts for this owner;
+      // no further dispatch is allowed until the session is validated again.
+      session.token = null;
+      session.update(AuthStatus.expired, invalidate: true);
+      unawaited(forgetSession());
     }
     return response;
   }
@@ -259,8 +306,10 @@ class AppHttp {
 
   static Future<http.Response> get(Uri uri, {Map<String, String>? headers}) =>
       _request('GET', uri, headers: headers);
-  static Future<http.Response> getPublic(Uri uri, {Map<String, String>? headers}) =>
-      _request('GET', uri, headers: headers, public: true);
+  static Future<http.Response> getPublic(
+    Uri uri, {
+    Map<String, String>? headers,
+  }) => _request('GET', uri, headers: headers, public: true);
   static Future<http.Response> post(
     Uri uri, {
     Map<String, String>? headers,

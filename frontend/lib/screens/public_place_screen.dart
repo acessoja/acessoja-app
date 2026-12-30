@@ -71,6 +71,13 @@ class _PublicPlaceScreenState extends State<PublicPlaceScreen> {
                             'No connection. Check your network.',
                           ),
                   ),
+                  if (!loading && error != null && !missing)
+                    Text(
+                      context.mapText(
+                        'Este local não está salvo neste dispositivo. Abra-o com conexão para consultar depois.',
+                        'This place is not saved on this device. Open it online to read it later.',
+                      ),
+                    ),
                   if (!loading && _id != null && !missing)
                     TextButton(
                       onPressed: () => setState(() {

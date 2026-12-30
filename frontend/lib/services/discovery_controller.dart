@@ -1,3 +1,5 @@
+import 'offline_repository.dart';
+import 'offline_status.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -19,6 +21,10 @@ class DiscoveryController extends ChangeNotifier {
     this.catalog = false,
   }) {
     AppHttp.sessionRevision.addListener(_sessionChanged);
+    OfflineStatus.instance.retries.addListener(_retryOffline);
+  }
+  void _retryOffline() {
+    if (!_disposed && !loading && (error != null || places.any((p) => p.data['_saved_at'] != null))) reset(query);
   }
   DiscoveryQuery query = DiscoveryQuery();
   List<MapPlace> places = [];
@@ -188,6 +194,7 @@ class DiscoveryController extends ChangeNotifier {
     _generation++;
     _timer?.cancel();
     AppHttp.sessionRevision.removeListener(_sessionChanged);
+    OfflineStatus.instance.retries.removeListener(_retryOffline);
     super.dispose();
   }
 }
@@ -310,7 +317,9 @@ class ExternalDiscoveryController extends ChangeNotifier {
           freshUntil: DateTime.parse(raw['fresh_until'] as String),
           validUntil: DateTime.parse(raw['valid_until'] as String),
         );
-        if (snapshot.usable(now())) restored[query.identity] = snapshot;
+        if (snapshot.usable(now()) && restored.length < 6) {
+          restored[query.identity] = snapshot;
+        }
       }
       _snapshots
         ..clear()
@@ -346,7 +355,8 @@ class ExternalDiscoveryController extends ChangeNotifier {
                 'fresh_until': snapshot.freshUntil.toUtc().toIso8601String(),
                 'valid_until': snapshot.validUntil.toUtc().toIso8601String(),
                 'places': [
-                  for (final place in snapshot.result.places) place.data,
+                  for (final place in snapshot.result.places)
+                    OfflineRepository.publicPlace(place.toMap()),
                 ],
               },
           ],
@@ -438,6 +448,12 @@ class ExternalDiscoveryController extends ChangeNotifier {
           code: 'expired_response',
           stage: 'validate',
         );
+      }
+      final previous = _snapshots[requested.identity];
+      if (previous != null && previous.obtainedAt.isAfter(fetched)) return;
+      if (!_snapshots.containsKey(requested.identity) &&
+          _snapshots.length >= 6) {
+        _snapshots.remove(_snapshots.keys.first);
       }
       _snapshots[requested.identity] = _ExternalAreaSnapshot(
         query: requested,

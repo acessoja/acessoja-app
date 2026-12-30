@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import '../models/map_place.dart';
 import 'places_service.dart';
 import 'app_http.dart';
+import 'offline_repository.dart';
+import '../models/public_place_link.dart';
 
 enum PlacePanelLevel { closed, compact, expanded }
 
@@ -257,6 +259,18 @@ class PlacePreviewController extends ChangeNotifier {
   }) async {
     if (_disposed) {
       return;
+    }
+    final publicId = PublicPlaceLink.identity(selected);
+    if (publicId != null && selected.data['_saved_at'] == null) {
+      unawaited(
+        OfflineRepository.instance
+            .put(
+              'public:$publicId',
+              OfflineRepository.publicPlace(selected.toMap()),
+              now(),
+            )
+            .catchError((Object _) {}),
+      );
     }
     final identity = selected.internalId == null
         ? selected.id
