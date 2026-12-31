@@ -25,7 +25,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env(
     DEBUG=(bool, False),
 )
-if os.environ.get("DJANGO_SETTINGS_MODULE") != "acessoja.settings_staging":
+if os.environ.get("DJANGO_SETTINGS_MODULE") not in {"acessoja.settings_staging", "acessoja.settings_release"}:
     environ.Env.read_env(BASE_DIR / ".env")
 
 # Quick-start development settings - unsuitable for production
@@ -337,3 +337,7 @@ SECURITY_RATES.update({"image_upload": (60, 20, 3600), "avatar_change": (60, 15,
 MIDDLEWARE.insert(0, "midia.middleware.ImageUploadPolicyMiddleware")
 
 DEFAULT_EXCEPTION_REPORTER_FILTER = "acessoja.logging_filters.PrivateDiscoveryReporterFilter"
+
+# Public build identity only; never includes deployment secrets.
+APP_VERSION = env("APP_VERSION", default="1.0.0+1")
+COMMIT_SHA = env("COMMIT_SHA", default="unversioned")

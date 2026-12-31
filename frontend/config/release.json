@@ -1,0 +1,8 @@
+{
+  "APP_ENV": "release",
+  "API_BASE_URL": "https://seu-dominio.example",
+  "PUBLIC_PLACE_ORIGIN": "https://seu-dominio.example",
+  "ROUTE_BASE_URL": "https://router.project-osrm.org",
+  "ROUTE_PROFILE": "driving",
+  "STADIA_MAPS_ENABLED": true
+}

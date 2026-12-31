@@ -1,0 +1,11 @@
+{
+  "status": "BLOQUEADO",
+  "scope": "Flutter 3.47.4 Chrome harness on Windows",
+  "reason": "CanvasKit handler uses Windows path separators before checking canvaskit/; normal resource URLs return 404.",
+  "evidence": {
+    "/canvaskit/chromium/canvaskit.js": 404,
+    "/canvaskit%2Fchromium%2Fcanvaskit.js": 200
+  },
+  "sdk_changed": false,
+  "tests_started": false
+}

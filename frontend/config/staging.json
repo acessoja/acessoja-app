@@ -1,0 +1,8 @@
+{
+  "APP_ENV": "staging",
+  "API_BASE_URL": "https://staging.seu-dominio.example",
+  "PUBLIC_PLACE_ORIGIN": "https://staging.seu-dominio.example",
+  "ROUTE_BASE_URL": "https://router.project-osrm.org",
+  "ROUTE_PROFILE": "driving",
+  "STADIA_MAPS_ENABLED": true
+}

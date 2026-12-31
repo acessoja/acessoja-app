@@ -36,3 +36,7 @@ Este índice separa orientação **vigente** de **registros históricos**. Antes
 ## Para registrar uma entrega
 
 Use os [modelos editoriais](modelos/REGISTRO_CARD.md). Registre a versão-base Git e mantenha o arquivo da evidência original sem sobrescrita.
+
+- [EVO-10 ? Release, ambientes e rollback](EVO10_RELEASE.md)
+- [EVO-10 ? Valida??o real](EVO10_VALIDACAO.md)
+- [EVO-10 ? Changelog](EVO10_CHANGELOG.md)

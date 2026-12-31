@@ -1,0 +1,37 @@
+{
+  "consulted": "2026-12-30",
+  "board": "https://trello.com/b/lY9UJJPe/acessoja2",
+  "cards": [
+    {
+      "name": "[P1][Infra+Segurança] Card 126 — Ambiente técnico de homologação HTTPS",
+      "url": "https://trello.com/c/Yyu8sqBV/126-p1infraseguran%C3%A7a-card-126-ambiente-t%C3%A9cnico-de-homologa%C3%A7%C3%A3o-https",
+      "list": "A fazer 2027",
+      "complete": false,
+      "lastActivityAt": "2026-11-08T17:18:54.111Z",
+      "commentsCount": 0,
+      "checklistsCount": 0
+    },
+    {
+      "name": "[Gestão+QA] Card 38 — Fechamento técnico da versão estável",
+      "url": "https://trello.com/c/pnwy4wUZ/38-gest%C3%A3oqa-card-38-fechamento-t%C3%A9cnico-da-vers%C3%A3o-est%C3%A1vel",
+      "list": "Finalizado",
+      "complete": true,
+      "lastActivityAt": "2026-12-15T03:28:02.633Z",
+      "commentsCount": 0,
+      "checklistsCount": 0
+    }
+  ],
+  "evo": [
+    {
+      "name": "[P1][Infra][Qualidade] EVO-10A — Preparação de release e configuração por ambiente",
+      "url": "https://trello.com/c/QrEA5Gkz/223-p1infraqualidade-evo-10a-prepara%C3%A7%C3%A3o-de-release-e-configura%C3%A7%C3%A3o-por-ambiente",
+      "list": "A fazer 2027"
+    },
+    {
+      "name": "[P1][Infra][Qualidade] EVO-10B — Publicação controlada, smoke tests e rollback de release",
+      "url": "https://trello.com/c/7ULnfkRS/224-p1infraqualidade-evo-10b-publica%C3%A7%C3%A3o-controlada-smoke-tests-e-rollback-de-release",
+      "list": "A fazer 2027"
+    }
+  ],
+  "no_remote_changes": true
+}

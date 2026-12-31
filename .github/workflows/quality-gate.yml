@@ -77,6 +77,9 @@ jobs:
         run: python manage.py makemigrations --check --dry-run
         # Falha se houver mudanças de model sem migration correspondente gerada.
 
+      - name: Validar configuracao release sem servicos externos
+        run: python scripts/release_gate.py --area deployment
+
       - name: Validar OpenAPI sem avisos
         run: python manage.py spectacular --fail-on-warn
 
@@ -148,7 +151,7 @@ jobs:
 
       # ─── 4. Instalação de dependências ──────────────────────────────────
       - name: 📦 Instalar dependências do Flutter
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       # ─── 5. Análise Estática — flutter analyze ──────────────────────────
       - name: 🔍 Executar Análise Estática (flutter analyze)
@@ -165,11 +168,11 @@ jobs:
         run: flutter test --platform chrome test/auth_web_csrf_test.dart
 
       - name: Compilar para navegador (flutter build web)
-        run: flutter build web
+        run: python ../scripts/release_build.py --flutter "$(command -v flutter)" --config config/local.json --target web
 
       # ─── 7. Build do APK debug — valida a cadeia Android completa ──────
       - name: 🤖 Compilar APK debug (flutter build apk --debug)
-        run: flutter build apk --debug
+        run: python ../scripts/release_build.py --flutter "$(command -v flutter)" --config config/local.json --target apk
 
   backend-concurrency:
     name: Backend — concorrência PostgreSQL

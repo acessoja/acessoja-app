@@ -19,7 +19,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         while True:
-            journal_identity(initialize=settings.APP_ENV != 'staging')
+            journal_identity(initialize=settings.APP_ENV not in {'staging', 'release'})
             call_command('sync_privacy_deletions', authoritative_live_database=True, stdout=self.stdout)
             call_command('prune_account_state', stdout=self.stdout)
             call_command('reconcile_images', stdout=self.stdout)

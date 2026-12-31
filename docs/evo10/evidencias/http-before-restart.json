@@ -1,0 +1,71 @@
+{
+  "utc": "2026-12-30T14:23:01.822745+00:00",
+  "scope": "HTTP API smoke; no UI, OSRM calculation, content writes or volume restore",
+  "results": [
+    {
+      "flow": "live",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "ready",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "csrf_bootstrap",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "authentication",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "session_persistence",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "map_index",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "search",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "filter_catalog",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "details",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "favorites",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "reviews",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "route_history",
+      "status": 200,
+      "result": "PASSOU"
+    },
+    {
+      "flow": "logout",
+      "status": 204,
+      "result": "PASSOU"
+    }
+  ]
+}

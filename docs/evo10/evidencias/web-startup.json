@@ -1,0 +1,12 @@
+{
+  "status": "PASSOU",
+  "scope": "Built web local startup only; not HTTPS or full end-to-end",
+  "url": "http://127.0.0.1:8097",
+  "observed": [
+    "Acesso J? page title",
+    "Onboarding step 1 of 3 rendered",
+    "Skip onboarding reaches login",
+    "Explore without account button available"
+  ],
+  "api_note": "Local build targets localhost:8000; separate HTTP smoke targets isolated API on 8096. No live UI authentication claim."
+}

@@ -1,0 +1,84 @@
+{
+  "utc": "2026-12-30T14:31:36.384008+00:00",
+  "area": "frontend",
+  "deployment_fixture_only": false,
+  "results": [
+    {
+      "name": "flutter-pub",
+      "command": [
+        "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+        "pub",
+        "get",
+        "--enforce-lockfile"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "flutter-pub.log"
+    },
+    {
+      "name": "flutter-analyze",
+      "command": [
+        "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+        "analyze"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "flutter-analyze.log"
+    },
+    {
+      "name": "flutter-test",
+      "command": [
+        "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+        "test"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "flutter-test.log"
+    },
+    {
+      "name": "flutter-chrome",
+      "command": [
+        "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+        "test",
+        "--platform",
+        "chrome",
+        "test/auth_web_csrf_test.dart"
+      ],
+      "exit_code": 1,
+      "status": "FALHOU",
+      "log": "flutter-chrome.log"
+    },
+    {
+      "name": "flutter-web",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "C:\\Users\\User\\acessoja-evo10\\scripts\\release_build.py",
+        "--flutter",
+        "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+        "--config",
+        "C:\\Users\\User\\acessoja-evo10\\frontend\\config\\local.json",
+        "--target",
+        "web"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "flutter-web.log"
+    },
+    {
+      "name": "flutter-apk",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "C:\\Users\\User\\acessoja-evo10\\scripts\\release_build.py",
+        "--flutter",
+        "C:/Users/User/fvm/versions/3.47.4/bin/flutter.bat",
+        "--config",
+        "C:\\Users\\User\\acessoja-evo10\\frontend\\config\\local.json",
+        "--target",
+        "apk"
+      ],
+      "exit_code": 1,
+      "status": "FALHOU",
+      "log": "flutter-apk.log"
+    }
+  ]
+}

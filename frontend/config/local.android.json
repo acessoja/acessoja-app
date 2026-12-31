@@ -1,0 +1,8 @@
+{
+  "APP_ENV": "local",
+  "API_BASE_URL": "http://10.0.2.2:8000",
+  "PUBLIC_PLACE_ORIGIN": "http://localhost:8000",
+  "ROUTE_BASE_URL": "https://router.project-osrm.org",
+  "ROUTE_PROFILE": "driving",
+  "STADIA_MAPS_ENABLED": true
+}

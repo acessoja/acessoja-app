@@ -1,0 +1,109 @@
+{
+  "utc": "2026-12-30T14:39:57.099310+00:00",
+  "area": "backend",
+  "deployment_fixture_only": false,
+  "results": [
+    {
+      "name": "pip-check",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pip",
+        "check"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "pip-check.log"
+    },
+    {
+      "name": "flake8",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "-m",
+        "flake8",
+        "."
+      ],
+      "exit_code": 1,
+      "status": "FALHOU",
+      "log": "flake8.log"
+    },
+    {
+      "name": "django-check",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "manage.py",
+        "check"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "django-check.log"
+    },
+    {
+      "name": "migration-drift",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "manage.py",
+        "makemigrations",
+        "--check",
+        "--dry-run"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "migration-drift.log"
+    },
+    {
+      "name": "openapi",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "manage.py",
+        "spectacular",
+        "--fail-on-warn",
+        "--file",
+        "C:\\Users\\User\\acessoja-evo10\\reports\\evo10\\openapi.yaml"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "openapi.log"
+    },
+    {
+      "name": "migrate",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "manage.py",
+        "migrate",
+        "--noinput"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "migrate.log"
+    },
+    {
+      "name": "migration-check",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "manage.py",
+        "migrate",
+        "--check"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "migration-check.log"
+    },
+    {
+      "name": "pytest",
+      "command": [
+        "C:\\Users\\User\\acessoja-app\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "--cov=.",
+        "--cov-report=term-missing",
+        "--cov-fail-under=80",
+        "--junitxml=C:\\Users\\User\\acessoja-evo10\\reports\\evo10\\backend.xml",
+        "-q"
+      ],
+      "exit_code": 0,
+      "status": "PASSOU",
+      "log": "pytest.log"
+    }
+  ]
+}

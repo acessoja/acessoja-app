@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-30",
+  "base_commit": "a8c25f8cd70a47b86961b5b7f98b19ec03a206b0",
+  "version": "1.0.0+1",
+  "dirty": true,
+  "branch": "feat/evo10-release-ambientes",
+  "backend": {
+    "passed": 925,
+    "skipped": 34,
+    "subtests_passed": 39,
+    "full_coverage": 80.03,
+    "targeted_extra_passed": 7,
+    "combined_coverage": 80.44,
+    "flake8_final_exit": 0
+  },
+  "flutter": {
+    "version": "3.47.4",
+    "tests_passed": 1317,
+    "targeted_configuration_tests_passed": 3,
+    "analyze": "PASSOU",
+    "web_build": "PASSOU",
+    "android": "BLOQUEADO: missing Android SDK",
+    "chrome_test": "BLOQUEADO: Windows CanvasKit harness 404"
+  },
+  "decision": "BLOQUEAR_PUBLICACAO_EXTERNA",
+  "published": false,
+  "commit_push_merge_executed": false
+}
